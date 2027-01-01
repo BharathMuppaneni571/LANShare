@@ -424,6 +424,8 @@ The program is `target/release/lanshare` (`lanshare.exe` on Windows). Run the te
    git push origin v0.1.1
    ```
 
+   Or, on GitHub's website: **Releases → Draft a new release**, type the new tag under **Choose a tag**, and publish. The downloads appear on that release once they're built.
+
 The workflow builds the downloads for every system (see [package.sh](package.sh)) and publishes them on the Releases page.
 
 ## License
