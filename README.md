@@ -45,7 +45,6 @@ Written in Rust, as a single executable with the web page built in. Runs on Wind
 | Everything listed above | ✅ | ✅ | ✅ |
 | "Add folder…" opens a folder picker | ✅ | needs `zenity` | ✅ |
 | Tray icon | ✅ | – | – |
-| Start with the computer (in Settings) | ✅ | – | – |
 
 Without `zenity`, type the folder's path in Settings instead.
 
@@ -55,29 +54,30 @@ Download the file for your system from the [Releases page](https://github.com/Bh
 
 | System | File |
 |---|---|
-| Windows 10/11, 64-bit | `lanshare-windows-x64.zip` |
-| Linux, 64-bit Intel/AMD | `lanshare-linux-x64.tar.gz` |
-| Mac with Apple silicon (M1 or later) | `lanshare-macos-apple-silicon.tar.gz` |
-| Mac with an Intel processor | `lanshare-macos-intel.tar.gz` |
+| Windows 10/11, 64-bit | `lanshare-windows-x64.exe` |
+| Debian, Ubuntu, Mint (64-bit Intel/AMD) | `lanshare-linux-x64.deb` |
+| Any other Linux (64-bit Intel/AMD) | `lanshare-linux-x64.tar.gz` |
+| Mac with Apple silicon (M1 or later) | `lanshare-macos-apple-silicon.pkg` |
+| Mac with an Intel processor | `lanshare-macos-intel.pkg` |
 
-`SHA256SUMS.txt` in each release lists the checksums.
+`SHA256SUMS.txt` in each release lists the checksums. The Mac versions also come as `.tar.gz`, without an installer.
 
-**Windows:** unzip and run `lanshare.exe`. The program isn't code-signed, so SmartScreen may warn you: choose **More info → Run anyway**. When the firewall asks, allow access on **private networks**, or other devices won't be able to connect.
+**Windows:** there is nothing to install: put the `.exe` where you want to keep it and run it. It isn't code-signed, so SmartScreen may warn you: choose **More info → Run anyway**. When the firewall asks, allow access on **private networks**, or other devices won't be able to connect.
 
-**Linux:**
+**Debian, Ubuntu, Mint:** install the package, then start **LAN Share** from the applications menu or run `lanshare` in a terminal. To remove it, run `sudo apt remove lanshare`.
+
+```sh
+sudo apt install ./lanshare-linux-x64.deb
+```
+
+**Other Linux:**
 
 ```sh
 tar -xzf lanshare-linux-x64.tar.gz
 ./lanshare ~/Videos
 ```
 
-**macOS:** the program isn't signed or notarised by Apple, so macOS blocks it until you remove the download flag:
-
-```sh
-tar -xzf lanshare-macos-apple-silicon.tar.gz
-xattr -d com.apple.quarantine lanshare
-./lanshare ~/Movies
-```
+**macOS:** the installer isn't signed or notarised by Apple, so macOS blocks it the first time. Try to open it once, then go to **System Settings → Privacy & Security** and choose **Open Anyway**. Afterwards, run `lanshare` in Terminal. To remove it, run `sudo rm /usr/local/bin/lanshare`.
 
 **FFmpeg (optional)**, for thumbnails and for playing every video format. Restart LAN Share after installing it.
 
@@ -92,19 +92,19 @@ xattr -d com.apple.quarantine lanshare
 1. Start LAN Share with the folders you want to share:
 
    ```sh
-   lanshare "D:\Movies" "D:\Photos"     # Windows
-   ./lanshare ~/Movies ~/Pictures       # Linux, macOS
+   .\lanshare-windows-x64.exe "D:\Movies" "D:\Photos"   # Windows
+   lanshare ~/Movies ~/Pictures                         # Linux, macOS
    ```
 
 2. Scan the QR code in the terminal with your phone, or open the address printed below it, such as `http://192.168.0.10:8080`.
 
-The folders are remembered, so next time you can just run `lanshare`. You can also start it with no folders and add them in the browser: open `http://localhost:8080` on the same computer, then **Settings → Add folder…**.
+The folders are remembered, so next time you can start it without any. You can also start it with no folders and add them in the browser: open `http://localhost:8080` on the same computer, then **Settings → Add folder…**.
 
-To stop it, press `Ctrl+C`, or choose **Quit** from the tray icon on Windows.
+To stop it, press `Ctrl+C`, or choose **Settings → Quit LAN Share** on the computer (on Windows also **Quit** in the tray icon's menu).
 
 ## Using it
 
-- **Settings** can only be changed on the computer running LAN Share. There you add and remove folders, allow uploads and deleting, set the PIN, and choose whether the computer accepts files sent to it.
+- **Settings** can only be changed on the computer running LAN Share. There you add and remove folders, allow uploads and deleting, set the PIN, choose whether the computer accepts files sent to it, and have LAN Share start with the computer. If you later move the program, turn that last one off and on again.
 - **Share** (on any device) shares files or a folder from that device's browser. Keep the page open with the screen on while others download. iPhones can share files but not folders.
 - **Sending to a device:** every open LAN Share page is listed as a nearby device. Files sent to the computer itself are saved in `Downloads/LAN Share` without a prompt; you can turn this off in Settings.
 - **Deleting** is always possible on the computer itself, and off by default for other devices. Files in shared folders go to the Recycle Bin or Trash. On FTP storage **deleting is permanent**.
@@ -126,9 +126,10 @@ lanshare [options] [folder ...]
 | `--pin <digits>` | Require a PIN on other devices; `--pin ""` removes it |
 | `--ftp <url>` | Add an FTP folder, such as `ftp://192.168.0.1/usb`. Anonymous login only. |
 | `--forget` | Forget the remembered folders and FTP servers |
-| `--tray` | Windows only: run in the tray without a terminal window |
+| `--tray` | For starting at login: waits for the network first. On Windows it also hides the terminal window, leaving the tray icon. |
+| `--help`, `--version` | Show the options or the version |
 
-All of these except `--tray` are remembered for the next run.
+The port, uploads, PIN, FTP servers and folders are remembered for the next run.
 
 ## Settings and files
 
@@ -179,7 +180,7 @@ The program is `target/release/lanshare` (`lanshare.exe` on Windows). Run the te
 |---|---|
 | `src/main.rs` | Web server, file access, uploads, FTP, device-to-device transfers |
 | `src/index.html` | The whole web interface |
-| `src/config.rs` | Saved settings, folder picker, start with Windows |
+| `src/config.rs` | Saved settings, folder picker, start with the computer |
 | `src/media.rs` | FFmpeg thumbnails and video conversion |
 | `src/discover.rs` | Finding other LAN Share computers |
 | `src/tray.rs` | Windows tray icon |
@@ -192,8 +193,8 @@ GitHub Actions tests and builds every push to `main` on Windows, Linux and macOS
 2. Push a tag with the same version:
 
    ```sh
-   git tag v0.1.0
-   git push origin v0.1.0
+   git tag v0.1.1
+   git push origin v0.1.1
    ```
 
-The workflow builds all four downloads and publishes them on the Releases page.
+The workflow builds the downloads for every system (see `package.sh`) and publishes them on the Releases page.

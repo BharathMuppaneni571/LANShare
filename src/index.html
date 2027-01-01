@@ -23,7 +23,7 @@
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-tap-highlight-color: transparent; }
-  svg { width: 20px; height: 20px; flex: none; }
+  svg { width: 20px; height: 20px; flex: none; display: block; }
   button, a, label { font: inherit; color: inherit; }
   [hidden] { display: none !important; }
 
@@ -34,6 +34,7 @@
   .logo { width: 34px; height: 34px; border-radius: 10px; background: var(--accent); color: var(--accent-text); display: grid; place-items: center; }
   #mine { max-width: 1040px; margin: 0 auto; padding: 0 16px 10px; display: flex; gap: 8px; flex-wrap: wrap; }
   #mine:empty { display: none; }
+  #offline { padding: 8px 16px; text-align: center; background: var(--danger); color: #fff; font-size: .9rem; }
   .chip { display: inline-flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; border-radius: 99px; background: var(--soft); color: var(--accent); font-size: .85rem; font-weight: 550; }
   .chip .dot { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 0 3px #22c55e33; }
   .chip.off { color: var(--muted); }
@@ -109,7 +110,7 @@
   #viewBar .icon-btn { background: #fff2; color: #fff; }
 
   /* toast + drop zone */
-  #toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(420px, calc(100vw - 32px)); background: var(--text); color: var(--bg); border-radius: 12px; padding: 12px 14px; box-shadow: 0 10px 30px #0004; z-index: 20; font-size: .9rem; }
+  #toast { position: fixed; inset: auto auto calc(20px + env(safe-area-inset-bottom)) 50%; margin: 0; border: 0; transform: translateX(-50%); width: min(420px, calc(100vw - 32px)); background: var(--text); color: var(--bg); border-radius: 12px; padding: 12px 14px; box-shadow: 0 10px 30px #0004; z-index: 20; font-size: .9rem; }
   #toast progress { width: 100%; height: 6px; margin-top: 8px; accent-color: var(--accent); display: block; }
   body.dragging main::after { content: "Drop files to upload here"; position: fixed; inset: 12px; border: 3px dashed var(--accent); border-radius: 18px; background: color-mix(in srgb, var(--soft) 85%, transparent); display: grid; place-items: center; font-size: 1.3rem; font-weight: 600; color: var(--accent); z-index: 30; pointer-events: none; }
 
@@ -136,8 +137,8 @@
   .clip-form textarea { font: inherit; color: var(--text); padding: 11px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); resize: vertical; min-height: 70px; }
   .clip-form textarea:focus { outline: 2px solid var(--accent); border-color: transparent; }
   .clip-form .btn { justify-self: end; }
-  .clips { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; max-height: 45vh; overflow: auto; }
-  .clips li { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; display: grid; gap: 6px; }
+  .clips { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; max-height: 45vh; overflow: auto; }
+  .clips li { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
   .clips .meta { display: flex; justify-content: space-between; align-items: center; color: var(--muted); font-size: .8rem; }
   .clips .body { white-space: pre-wrap; word-break: break-word; max-height: 9em; overflow: auto; }
   .clips .body a { color: var(--accent); }
@@ -204,6 +205,7 @@
     <button class="btn" id="openQr" aria-label="Connect another device"><span data-i="qr"></span><span class="lbl">Connect</span></button>
     <button class="btn primary" id="openShare"><span data-i="plus"></span><span class="lbl">Share</span></button>
   </div>
+  <div id="offline" role="alert" hidden>Can’t reach LAN Share. Check the Wi-Fi, and that it’s still running on the computer. Trying again…</div>
   <div id="mine" aria-label="Shared from this device"></div>
 </header>
 
@@ -232,7 +234,7 @@
     <div class="toolbar">
       <label class="search"><span data-i="search"></span><input type="search" id="q" placeholder="Search this share" aria-label="Search this share"></label>
       <label class="btn" id="upBtn" hidden><span data-i="upload"></span><span class="lbl">Upload</span><input type="file" id="up" multiple></label>
-      <a class="btn" id="zip" hidden aria-label="Download this folder as ZIP"><span data-i="archive"></span><span class="lbl">Download ZIP</span></a>
+      <a class="btn" id="zip" download hidden aria-label="Download this folder as ZIP"><span data-i="archive"></span><span class="lbl">Download ZIP</span></a>
     </div>
     <div class="viewbar" id="viewbar">
       <select id="sort" aria-label="Sort by"><option value="name">Name</option><option value="new">Newest</option><option value="big">Largest</option></select>
@@ -307,8 +309,9 @@
     <h3>PIN lock</h3>
     <p class="note" id="setPinNote"></p>
     <form id="setPinForm" class="inline-form"><input type="text" id="setPin" inputmode="numeric" pattern="\d{4,12}" required placeholder="4 to 12 digits" aria-label="New PIN" autocomplete="off"><button class="btn">Set PIN</button><button class="btn" type="button" id="setPinOff">Remove</button></form>
-    <label class="toggle" id="setAutoRow"><input type="checkbox" id="setAuto"><span>Start LAN Share when Windows starts<span class="sub">Runs in the tray, next to the clock</span></span></label>
+    <label class="toggle"><input type="checkbox" id="setAuto"><span>Start LAN Share with this computer<span class="sub" id="setAutoSub"></span></span></label>
     <p class="note" id="setFfmpeg"></p>
+    <div class="row-between"><span class="note" id="setVersion"></span><button class="btn" id="setQuit">Quit LAN Share</button></div>
   </div>
 </dialog>
 
@@ -322,7 +325,7 @@
   </form>
 </dialog>
 
-<div id="toast" role="status" hidden><div id="toastText"></div><progress id="toastBar" max="1" hidden></progress></div>
+<div id="toast" role="status" popover="manual" hidden><div id="toastText"></div><progress id="toastBar" max="1" hidden></progress></div>
 
 <script>
 const $ = s => document.querySelector(s);
@@ -456,13 +459,13 @@ const imgTile = (src, fallback) => {
 const tagged = (nb, tags) => { if (tags?.length) { const s = el('span', null, { className: 'tags' }); s.append(...tags.map(t => el('i', t))); nb.querySelector('.sub').append(s); } return nb; };
 
 // one file row; `full` is the path from the share root; `items` = the folder listing (for subtitles)
-function fileRow(full, bytes, showFolder, items = [], grid = false) {
+function fileRow(full, bytes, showFolder, items = [], grid = false, modified = 0) {
   const li = el('li', null, { className: 'item' }), name = full.split('/').pop(), href = `/f/${cur.id}/${enc(full)}`, k = kind(name);
   const folder = showFolder && full.includes('/') ? full.slice(0, full.lastIndexOf('/')) + ' · ' : '';
   const saved = k === 'video' && getPos(href);
   const movie = grid && k === 'video' && movieInfo(name);
   const a = el('a', null, { href, target: '_blank' });
-  const nb = tagged(nameBlock(movie ? movie.title : name, movie ? movie.year : folder + size(bytes) + (saved ? ` · stopped at ${clock(saved.t)}` : '')), movie?.tags);
+  const nb = tagged(nameBlock(movie ? movie.title : name, movie ? movie.year : folder + size(bytes) + (modified && !grid ? ' · ' + new Date(modified * 1000).toLocaleDateString(undefined, { dateStyle: 'medium' }) : '') + (saved ? ` · stopped at ${clock(saved.t)}` : '')), movie?.tags);
   if (saved) nb.append(progressBar(saved));
   a.append(imgTile(thumbFor(full, k, grid), k || 'file'), nb);
   if (k) {
@@ -601,8 +604,11 @@ $('#viewer').onclose = () => {
   if (!cur) renderContinue(); else if ($('#list').querySelector('.item')) load(); // refresh "stopped at"
 };
 
+let continueSig, homeSig; // what the home page shows now: redrawing it unchanged would drop keyboard focus every few seconds
 function renderContinue() {
-  const list = continueList().slice(0, 6);
+  const list = continueList().slice(0, 6), sig = JSON.stringify(list);
+  if (sig === continueSig) return;
+  continueSig = sig;
   $('#continue').hidden = !list.length;
   $('#continueList').replaceChildren(...list.map(p => {
     const a = el('a', null, { href: '#', className: 'card', onclick: e => { e.preventDefault(); preview([{ href: p.href, name: p.name, k: 'video', subs: p.subs || [], share: p.share }], 0); } });
@@ -644,6 +650,9 @@ async function render(stale) {
     await settingsReady;
     const [shares, devices, servers] = await Promise.all([getJSON('/api/shares'), getJSON('/api/devices'), getJSON('/api/servers').catch(() => [])]);
     if (stale()) return;
+    const sig = JSON.stringify([shares, devices, servers, myId, myName()]);
+    if (sig === homeSig) return;
+    homeSig = sig;
     renderDevices(devices);
     $('#others').hidden = !servers.length;
     $('#otherList').replaceChildren(...servers.map(s => {
@@ -656,7 +665,7 @@ async function render(stale) {
       a.append(tile(KINDS[s.kind].icon, s.kind === 'device' ? 'dev' : ''), nameBlock(s.name, KINDS[s.kind].label));
       return a;
     }));
-    if (!shares.length) $('#shares').replaceChildren(el('p', 'Nothing shared yet. Tap Share to add a folder from this device.', { className: 'lead' }));
+    if (!shares.length) $('#shares').replaceChildren(el('p', settings.local ? 'Nothing shared yet. Open Settings (the gear, top right) and add a folder from this computer.' : 'Nothing shared yet. Tap Share to add a folder from this device.', { className: 'lead' }));
     return;
   }
   const crumbs = $('#crumbs');
@@ -707,7 +716,7 @@ async function render(stale) {
   viewList = [];
   list.replaceChildren(...shown.map(it => {
     const full = (cur.path ? cur.path + '/' : '') + it.name;
-    if (!it.dir) return fileRow(full, it.size, false, items, grid);
+    if (!it.dir) return fileRow(full, it.size, false, items, grid, it.modified);
     const li = el('li', null, { className: 'item' }), movie = grid && movieInfo(it.name);
     const a = el('a', null, { href: '#', onclick: e => { e.preventDefault(); go({ ...cur, path: full }); } });
     // posters only for movie-looking folders: each one costs a folder listing (and on the router, a connection)
@@ -728,10 +737,12 @@ let searchTimer;
 $('#q').oninput = () => { clearTimeout(searchTimer); searchTimer = setTimeout(load, 300); };
 
 // ---- toast ----
-let toastTimer;
+let toastTimer, toastOver = 0;
 function toast(text, progress) {
   clearTimeout(toastTimer);
-  $('#toast').hidden = false;
+  const t = $('#toast'), open = document.querySelectorAll('dialog[open]').length;
+  if (progress == null || t.hidden || open !== toastOver) { t.hidePopover?.(); t.showPopover?.(); toastOver = open; } // a popover shown last sits above open dialogs
+  t.hidden = false;
   $('#toastText').textContent = text;
   $('#toastBar').hidden = progress == null;
   if (progress != null) $('#toastBar').value = progress;
@@ -739,11 +750,13 @@ function toast(text, progress) {
 }
 
 // ---- upload into the current folder (server must run with --upload) ----
+let sending = 0; // uploads and transfers in progress
 function sendFile(url, file, onProgress) { // XHR, because fetch can't report upload progress
   return new Promise(res => {
     const x = new XMLHttpRequest();
     x.open('POST', url);
     x.upload.onprogress = e => onProgress(e.loaded);
+    sending++; x.onloadend = () => sending--;
     x.onload = () => res(x.status < 300);
     x.onerror = () => res(false);
     x.send(file);
@@ -766,11 +779,16 @@ async function uploadFiles(files) {
   load();
 }
 $('#up').onchange = e => { uploadFiles([...e.target.files]); e.target.value = ''; };
+onbeforeunload = e => { if (sending || $('#mine .chip')) e.preventDefault(); }; // leaving stops them
 let dragDepth = 0; // drag & drop on PC
 const canDrop = e => cur?.upload && e.dataTransfer?.types.includes('Files');
 document.ondragenter = e => { if (canDrop(e)) { dragDepth++; document.body.classList.add('dragging'); } };
 document.ondragleave = e => { if (canDrop(e) && --dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('dragging'); } };
-document.ondragover = e => { if (canDrop(e)) e.preventDefault(); };
+document.ondragover = e => {
+  if (!e.dataTransfer?.types.includes('Files')) return;
+  e.preventDefault(); // otherwise the browser leaves LAN Share and opens the dropped file
+  if (!canDrop(e)) e.dataTransfer.dropEffect = 'none';
+};
 document.ondrop = e => {
   if (!canDrop(e)) return;
   e.preventDefault(); dragDepth = 0; document.body.classList.remove('dragging');
@@ -788,10 +806,11 @@ async function copyText(text) {
   }
   toast('Copied');
 }
-let clipData = [], clipLast = -1, clipSeen = +localStorage.clipSeen || 0;
+let pollFails = 0, clipData = [], clipLast = -1, clipSeen = +localStorage.clipSeen || 0;
 async function pollClips() {
   try {
     const { url, texts } = await getJSON('/api/text');
+    pollFails = 0; $('#offline').hidden = true;
     $('#qrUrl').textContent = url;
     const newest = texts.at(-1)?.id || 0;
     if (newest === clipLast && texts.length === clipData.length) return;
@@ -799,7 +818,9 @@ async function pollClips() {
     if (fresh.length && !$('#clipDlg').open) toast(`New note from ${fresh.at(-1).from || 'another device'}`);
     clipData = texts; clipLast = newest;
     renderClips();
-  } catch { /* server restarting: next poll retries */ }
+  } catch (e) { // no answer at all (an HTTP error is an answer); the next poll retries
+    if (e.name !== 'Error' && ++pollFails >= 2) $('#offline').hidden = false;
+  }
 }
 function renderClips() {
   if ($('#clipDlg').open) { clipSeen = clipLast; localStorage.clipSeen = clipSeen; }
@@ -905,7 +926,9 @@ function sendOne(m) { // the receiver asked for file m.i: stream it to the serve
   const x = new XMLHttpRequest();
   x.open('POST', '/relay/' + m.token);
   x.upload.onprogress = e => toast(`Sending to ${o.to} · ${f.name}`, e.loaded / (f.size || 1));
+  sending++;
   x.onloadend = () => {
+    sending--;
     if (x.status >= 300 || !x.status) return toast(`Sending ${f.name} failed.`);
     if (++o.done === o.files.length) { toast(`Sent ${o.files.length} file${o.files.length === 1 ? '' : 's'} to ${o.to}`); delete outgoing[m.id]; }
   };
@@ -1046,7 +1069,8 @@ function renderSettings() {
   $('#setInbox').checked = s.inbox;
   $('#setDelete').checked = s.delete;
   $('#setInboxDir').textContent = 'Saved to ' + s.inbox_dir;
-  $('#setAutoRow').hidden = !s.windows;
+  $('#setAutoSub').textContent = s.windows ? 'Runs in the tray, next to the clock' : 'Runs in the background. Stop it with Quit below.';
+  $('#setVersion').textContent = 'Version ' + s.version;
   $('#setAuto').checked = s.autostart;
   $('#setPinNote').textContent = s.pin ? 'On. Other devices must enter the PIN once. This computer never needs it.' : 'Off. Anyone on your Wi-Fi can open LAN Share.';
   $('#setPinOff').hidden = !s.pin;
@@ -1059,6 +1083,9 @@ $('#setClose').onclick = () => $('#setDlg').close();
 $('#setUpload').onchange = e => setOpt({ upload: e.target.checked });
 $('#setInbox').onchange = e => setOpt({ inbox: e.target.checked });
 $('#setDelete').onchange = e => setOpt({ delete: e.target.checked });
+$('#setQuit').onclick = async () => {
+  if (confirm('Quit LAN Share? Other devices will lose access until you start it again.') && await api('POST', '/api/settings', { quit: true })) { $('#setDlg').close(); toast('LAN Share has stopped.'); }
+};
 $('#setAuto').onchange = e => setOpt({ autostart: e.target.checked });
 $('#setPinForm').onsubmit = async e => { e.preventDefault(); await setOpt({ pin: $('#setPin').value }); $('#setPin').value = ''; if (settings.pin) toast('PIN set. Other devices will be asked for it.'); };
 $('#setPinOff').onclick = () => setOpt({ pin: '' });

@@ -190,11 +190,22 @@ fn unix(t: std::io::Result<std::time::SystemTime>) -> u64 {
     t.ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs())
 }
 
+const USAGE: &str = "Usage: lanshare [options] [folder ...]
+
+Folders given here replace the remembered ones. With none, last time's folders are shared.
+
+  --port <number>         port to listen on (default 8080)
+  --upload, --no-upload   let other devices upload, or stop them
+  --pin <digits>          ask other devices for a PIN (--pin \"\" removes it)
+  --ftp <url>             add an FTP folder, e.g. ftp://192.168.0.1/usb
+  --forget                forget the remembered folders and FTP servers
+  --tray                  run in the background (on Windows: in the tray)
+  --help, --version";
+
 fn main() {
     let mut cfg = config::load();
     let mut folders = vec![];
-    #[cfg(windows)]
-    let mut hide_console = false;
+    let mut background = false;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -213,10 +224,14 @@ fn main() {
                 cfg.folders.clear();
                 cfg.ftp.clear();
             }
-            #[cfg(windows)]
-            "--tray" => hide_console = true,
-            #[cfg(not(windows))]
-            "--tray" => {} // the tray is Windows only
+            "--tray" => background = true,
+            "--help" | "-h" => return println!("{USAGE}"),
+            "--version" | "-V" => return println!("lanshare {}", env!("CARGO_PKG_VERSION")),
+            // a mistyped option must not be taken for a folder: that would replace the remembered ones
+            _ if a.starts_with('-') => {
+                eprintln!("Unknown option {a}\n\n{USAGE}");
+                std::process::exit(2);
+            }
             _ => folders.push(PathBuf::from(&a)),
         }
     }
@@ -226,12 +241,19 @@ fn main() {
     }
     config::save(&cfg);
 
+    if background {
+        // started at login, often before Wi-Fi is up: without an address the QR code would stay useless
+        for _ in 0..30 {
+            if lan_ip().is_some() { break }
+            std::thread::sleep(Duration::from_secs(1));
+        }
+    }
     let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
     #[cfg(windows)]
     {
         let ip = lan_ip().map_or("localhost".into(), |i| i.to_string());
         let (lan_url, local_url) = (format!("http://{ip}:{}", cfg.port), format!("http://localhost:{}", cfg.port));
-        if hide_console {
+        if background {
             unsafe { windows_sys::Win32::System::Console::FreeConsole() }; // started with Windows: no terminal window
         }
         std::thread::spawn(move || {
@@ -406,6 +428,7 @@ async fn get_settings(State(s): State<St>, ConnectInfo(addr): ConnectInfo<Socket
         v["inbox_dir"] = config::inbox_dir().display().to_string().into();
         v["autostart"] = config::autostart_enabled().into();
         v["windows"] = cfg!(windows).into();
+        v["version"] = env!("CARGO_PKG_VERSION").into();
     }
     Json(v)
 }
@@ -417,6 +440,8 @@ struct SettingsReq {
     inbox: Option<bool>,
     delete: Option<bool>,
     autostart: Option<bool>,
+    #[serde(default)]
+    quit: bool,
 }
 
 const LOCAL_ONLY: &str = "Settings can only be changed on the computer running LAN Share";
@@ -432,7 +457,7 @@ async fn set_settings(State(s): State<St>, ConnectInfo(addr): ConnectInfo<Socket
     }
     if let Some(on) = r.autostart {
         if !config::set_autostart(on) {
-            return Err((StatusCode::INTERNAL_SERVER_ERROR, "Couldn't change the Windows startup setting"));
+            return Err((StatusCode::INTERNAL_SERVER_ERROR, "Couldn't change the startup setting"));
         }
     }
     let mut c = s.cfg.lock().unwrap();
@@ -441,6 +466,12 @@ async fn set_settings(State(s): State<St>, ConnectInfo(addr): ConnectInfo<Socket
     if let Some(v) = r.inbox { c.inbox = v }
     if let Some(v) = r.delete { c.delete = v }
     config::save(&c);
+    if r.quit {
+        tokio::spawn(async {
+            tokio::time::sleep(Duration::from_millis(300)).await; // let this answer reach the page
+            std::process::exit(0);
+        });
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 

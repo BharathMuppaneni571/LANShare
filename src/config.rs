@@ -65,19 +65,55 @@ pub fn inbox_dir() -> PathBuf {
     home.join("Downloads").join("LAN Share")
 }
 
-// ---- start with Windows (HKCU Run key, via reg.exe so no extra crate is needed) ----
+// ---- start with the computer ----
+// Windows: HKCU Run key, via reg.exe so no extra crate is needed. Linux: a desktop autostart entry. macOS: a launch agent.
 
 const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
 
+/// The file that makes Linux or macOS start LAN Share at login, and what goes in it.
+/// None if the program's path has characters that can't be written there safely.
+fn autostart_file(home: &std::path::Path, exe: &str, mac: bool) -> Option<(PathBuf, String)> {
+    if exe.contains(['"', '`', '$', '\\', '\n']) {
+        return None;
+    }
+    Some(if mac {
+        let exe = exe.replace('&', "&amp;").replace('<', "&lt;");
+        (home.join("Library/LaunchAgents/lanshare.plist"), format!(r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Label</key><string>lanshare</string>
+<key>ProgramArguments</key><array><string>{exe}</string><string>--tray</string></array>
+<key>RunAtLoad</key><true/>
+</dict></plist>
+"#))
+    } else {
+        (home.join(".config/autostart/lanshare.desktop"),
+         format!("[Desktop Entry]\nType=Application\nName=LAN Share\nExec=\"{}\" --tray\n", exe.replace('%', "%%")))
+    })
+}
+
+fn this_autostart_file() -> Option<(PathBuf, String)> {
+    let home = PathBuf::from(std::env::var_os("HOME")?);
+    autostart_file(&home, std::env::current_exe().ok()?.to_str()?, cfg!(target_os = "macos"))
+}
+
 pub fn autostart_enabled() -> bool {
-    cfg!(windows) && crate::command("reg").args(["query", RUN_KEY, "/v", "LAN Share"])
+    if !cfg!(windows) {
+        return this_autostart_file().is_some_and(|(p, _)| p.exists());
+    }
+    crate::command("reg").args(["query", RUN_KEY, "/v", "LAN Share"])
         .stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null())
         .status().is_ok_and(|s| s.success())
 }
 
 pub fn set_autostart(on: bool) -> bool {
     if !cfg!(windows) {
-        return false;
+        let Some((path, text)) = this_autostart_file() else { return false };
+        return if on {
+            path.parent().is_some_and(|d| std::fs::create_dir_all(d).is_ok()) && std::fs::write(&path, text).is_ok()
+        } else {
+            std::fs::remove_file(&path).is_ok() || !path.exists()
+        };
     }
     let Ok(exe) = std::env::current_exe() else { return false };
     let args: Vec<String> = if on {
@@ -119,6 +155,18 @@ mod tests {
         assert_eq!(a.auth_token(), a.clone().auth_token());
         assert_ne!(a.auth_token(), b.auth_token());
         assert_ne!(a.auth_token(), c.auth_token());
+    }
+
+    #[test]
+    fn autostart_files() {
+        let home = std::path::Path::new("/h");
+        let (p, t) = autostart_file(home, "/opt/my apps/100%/lanshare", false).unwrap();
+        assert!(p.ends_with(".config/autostart/lanshare.desktop"));
+        assert!(t.contains("Exec=\"/opt/my apps/100%%/lanshare\" --tray\n"));
+        let (p, t) = autostart_file(home, "/a&b/lanshare", true).unwrap();
+        assert!(p.ends_with("Library/LaunchAgents/lanshare.plist"));
+        assert!(t.contains("<string>/a&amp;b/lanshare</string><string>--tray</string>"));
+        assert!(autostart_file(home, "/x\"; rm/lanshare", false).is_none());
     }
 
     #[test]

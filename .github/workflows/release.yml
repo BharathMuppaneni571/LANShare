@@ -36,14 +36,7 @@ jobs:
       - run: cargo test --locked
       - run: cargo build --release --locked --target ${{ matrix.target }}
       - name: Package
-        run: |
-          mkdir dist
-          cd target/${{ matrix.target }}/release
-          if [ "$RUNNER_OS" = Windows ]; then
-            7z a "$GITHUB_WORKSPACE/dist/lanshare-${{ matrix.name }}.zip" lanshare.exe
-          else
-            tar -czf "$GITHUB_WORKSPACE/dist/lanshare-${{ matrix.name }}.tar.gz" lanshare
-          fi
+        run: bash package.sh "target/${{ matrix.target }}/release" "lanshare-${{ matrix.name }}"
       - uses: actions/upload-artifact@v7
         with:
           name: lanshare-${{ matrix.name }}
