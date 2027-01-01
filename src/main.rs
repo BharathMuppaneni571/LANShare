@@ -5,9 +5,15 @@
 
 #![cfg_attr(windows, windows_subsystem = "windows")] // no console window behind the app
 
+mod access;
+mod activity;
 mod config;
 mod discover;
+mod dlna;
 mod media;
+mod resume;
+#[cfg(not(target_env = "musl"))]
+mod update;
 #[cfg(not(target_env = "musl"))]
 mod window;
 
@@ -15,7 +21,7 @@ use axum::{
     body::{Body, Bytes},
     extract::{
         ws::{Message, WebSocket, WebSocketUpgrade},
-        ConnectInfo, Path, Query, Request, State,
+        ConnectInfo, DefaultBodyLimit, Path, Query, Request, State,
     },
     http::{header, HeaderMap, StatusCode},
     middleware::{self, Next},
@@ -47,6 +53,7 @@ type Waiter = oneshot::Sender<(String, mpsc::Receiver<Chunk>)>;
 struct Peer {
     name: String,
     files: HashMap<String, u64>, // relative path -> size
+    key: Option<String>,         // the browser's, see access.rs
     tx: mpsc::UnboundedSender<String>,
 }
 
@@ -105,6 +112,11 @@ struct AppState {
     devices: Mutex<BTreeMap<u64, Device>>,
     transfers: Mutex<HashMap<u64, Transfer>>,
     received: Mutex<std::collections::VecDeque<Received>>, // newest first
+    access: access::Access,
+    activity: activity::Activity,
+    partials: Mutex<HashMap<String, Arc<resume::Partial>>>,
+    #[cfg(not(target_env = "musl"))]
+    updates: update::Updates,
     next_id: AtomicU64,
     window: AtomicU64, // the app window's device id, 0 without one; other devices see "this computer" instead
     on_change: Hook,   // tells the app window to redraw
@@ -261,7 +273,7 @@ fn main() {
 
     let mut cfg = config::load();
     let mut folders = vec![];
-    let (mut background, mut windowed) = (false, true);
+    let (mut background, mut windowed, mut updated) = (false, true, false);
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -282,6 +294,7 @@ fn main() {
             }
             "--tray" => background = true,
             "--no-window" => windowed = false,
+            "--updated" => updated = true, // see update.rs
             "--help" | "-h" => return println!("{USAGE}"),
             "--version" | "-V" => return println!("lanshare {}", env!("CARGO_PKG_VERSION")),
             // a mistyped option must not be taken for a folder: that would replace the remembered ones
@@ -291,6 +304,11 @@ fn main() {
             }
             _ => folders.push(PathBuf::from(&a)),
         }
+    }
+    // after an update the old version is still on its way out
+    for _ in 0..if updated { 50 } else { 0 } {
+        if !already_running(cfg.port, false) { break }
+        std::thread::sleep(Duration::from_millis(200));
     }
     if already_running(cfg.port, !background) {
         return println!("LAN Share is already running on port {}.", cfg.port);
@@ -306,7 +324,7 @@ fn main() {
     #[cfg(not(target_env = "musl"))]
     if windowed && window::has_screen() {
         // a Linux desktop without the libraries for a window makes the toolkit panic
-        let run = std::panic::AssertUnwindSafe(|| window::run(state.clone(), rt.handle().clone(), background));
+        let run = std::panic::AssertUnwindSafe(|| window::run(state.clone(), rt.handle().clone(), background, updated));
         match std::panic::catch_unwind(run) {
             Ok(Ok(())) => return,
             Ok(Err(e)) => eprintln!("No app window ({e}). LAN Share goes on without it."),
@@ -314,7 +332,7 @@ fn main() {
         }
         rt.block_on(std::future::pending::<()>()); // the server already runs on the runtime's threads
     }
-    let _ = windowed;
+    let _ = (windowed, updated);
     if let Err(e) = rt.block_on(serve(state)) {
         eprintln!("{e}");
         std::process::exit(1);
@@ -390,6 +408,7 @@ async fn serve(state: St) -> Result<(), String> {
     println!("Settings are saved in {}", config::dir().display());
     tokio::spawn(discover::run(state.clone(), computer_name()));
     tokio::spawn(watch_network(state.clone()));
+    tokio::spawn(dlna::run(state.clone()));
 
     let url = state.url();
     if let Ok(code) = qrcode::QrCode::new(&url) {
@@ -403,12 +422,17 @@ async fn serve(state: St) -> Result<(), String> {
 
 fn router(state: St) -> Router {
     Router::new()
-        .route("/", get(|| async { Html(include_str!("index.html")) }))
+        .route("/", get(page))
         .route("/manifest.json", get(manifest))
         .route("/icon-192.png", get(|| async { ([(header::CONTENT_TYPE, "image/png")], &include_bytes!("icon-192.png")[..]) }))
         .route("/icon-512.png", get(|| async { ([(header::CONTENT_TYPE, "image/png")], &include_bytes!("icon-512.png")[..]) }))
         .route("/qr.svg", get(qr_svg))
         .route("/api/login", post(login))
+        .route("/api/join", post(access::join))
+        .route("/api/access", post(access::answer_web))
+        .route("/api/access/{key}", axum::routing::delete(access::forget_web))
+        .route("/api/resume", post(resume::start))
+        .route("/api/resume/{id}", axum::routing::put(resume::put).layer(DefaultBodyLimit::disable()))
         .route("/api/window", post(show_window))
         .route("/api/settings", get(get_settings).post(set_settings))
         .route("/api/folders", post(add_folder))
@@ -433,9 +457,21 @@ fn router(state: St) -> Router {
         .route("/api/send/{id}/answer", post(send_answer))
         .route("/api/send/{id}/{i}", get(send_pull))
         .route("/relay/{id}", post(relay))
+        .merge(dlna::routes(state.clone()))
+        .layer(middleware::from_fn_with_state(state.clone(), activity::track))
+        .layer(middleware::from_fn_with_state(state.clone(), access::gate))
         .layer(middleware::from_fn_with_state(state.clone(), pin_gate))
         .layer(middleware::from_fn(lan_only)) // outermost: runs first
         .with_state(state)
+}
+
+/// The page. Gives the browser its key on the way, see access.rs.
+async fn page(headers: HeaderMap) -> Response {
+    let mut res = Html(include_str!("index.html")).into_response();
+    if access::key(&headers).is_none() {
+        if let Ok(c) = access::new_cookie().1.parse() { res.headers_mut().insert(header::SET_COOKIE, c); }
+    }
+    res
 }
 
 /// Lets phones "Add to Home screen" as a full-screen app.
@@ -469,7 +505,7 @@ async fn pin_gate(State(s): State<St>, ConnectInfo(addr): ConnectInfo<SocketAddr
     };
     let Some(token) = token else { return next.run(req).await };
     const OPEN: [&str; 5] = ["/", "/api/login", "/manifest.json", "/icon-192.png", "/icon-512.png"];
-    if is_local(&s, addr.ip()) || OPEN.contains(&req.uri().path()) || has_cookie(req.headers(), &format!("ls_auth={token}")) {
+    if is_local(&s, addr.ip()) || OPEN.contains(&req.uri().path()) || req.uri().path().starts_with("/dlna/") || has_cookie(req.headers(), &format!("ls_auth={token}")) {
         return next.run(req).await;
     }
     (StatusCode::UNAUTHORIZED, "PIN required").into_response()
@@ -507,7 +543,7 @@ async fn login(State(s): State<St>, ConnectInfo(addr): ConnectInfo<SocketAddr>, 
 async fn get_settings(State(s): State<St>, ConnectInfo(addr): ConnectInfo<SocketAddr>) -> Json<serde_json::Value> {
     let local = is_local(&s, addr.ip());
     let c = s.cfg.lock().unwrap().clone();
-    let mut v = serde_json::json!({ "local": local, "pin": !c.pin.is_empty(), "upload": c.upload, "inbox": c.inbox, "delete": c.delete, "ffmpeg": media::available(), "name": computer_name() });
+    let mut v = serde_json::json!({ "local": local, "pin": !c.pin.is_empty(), "upload": c.upload, "inbox": c.inbox, "delete": c.delete, "approve": c.approve, "tv": c.tv, "ffmpeg": media::available(), "name": computer_name() });
     if local {
         v["folders"] = s.disk.read().unwrap().iter()
             .map(|d| serde_json::json!({ "id": d.id, "name": d.name, "path": plain(&d.path) }))
@@ -515,6 +551,8 @@ async fn get_settings(State(s): State<St>, ConnectInfo(addr): ConnectInfo<Socket
         v["inbox_dir"] = config::inbox_dir().display().to_string().into();
         v["autostart"] = config::autostart_enabled().into();
         v["windows"] = cfg!(windows).into();
+        v["allowed"] = serde_json::json!(c.allowed);
+        v["waiting"] = access::waiting(&s).iter().map(|w| serde_json::json!({ "key": w.key, "name": w.name, "kind": w.kind, "ip": w.ip })).collect::<Vec<_>>().into();
         v["version"] = env!("CARGO_PKG_VERSION").into();
     }
     Json(v)
@@ -526,6 +564,8 @@ struct SettingsReq {
     pin: Option<String>,
     inbox: Option<bool>,
     delete: Option<bool>,
+    approve: Option<bool>,
+    tv: Option<bool>,
     autostart: Option<bool>,
     #[serde(default)]
     quit: bool,
@@ -561,7 +601,10 @@ fn change_settings(s: &AppState, r: SettingsReq) -> Result<(), &'static str> {
             return Err("Couldn't change the startup setting");
         }
     }
+    if let Some(on) = r.approve { access::turned(s, on) }
     let mut c = s.cfg.lock().unwrap();
+    if let Some(v) = r.approve { c.approve = v }
+    if let Some(v) = r.tv { c.tv = v }
     if let Some(v) = r.upload { c.upload = v }
     if let Some(v) = r.pin { c.pin = v }
     if let Some(v) = r.inbox { c.inbox = v }
@@ -937,6 +980,7 @@ fn walk(dir: &FsPath, rel: &str, out: &mut Vec<(String, PathBuf, u64)>) {
         let name = e.file_name().to_string_lossy().into_owned();
         let rel = if rel.is_empty() { name } else { format!("{rel}/{name}") };
         let Ok(t) = e.file_type() else { continue };
+        if resume::is_part(&rel) { continue }
         if t.is_dir() {
             walk(&e.path(), &rel, out);
         } else if let Ok(m) = std::fs::metadata(e.path()) {
@@ -1095,6 +1139,15 @@ async fn delete_file(State(s): State<St>, ConnectInfo(addr): ConnectInfo<SocketA
     Ok(StatusCode::NO_CONTENT)
 }
 
+fn note_received(s: &AppState, path: PathBuf, from: &str) {
+    println!("Received {} from {}", path.display(), if from.is_empty() { "a device" } else { from });
+    let mut received = s.received.lock().unwrap();
+    received.push_front(Received { path, from: from.chars().take(60).collect(), at: now() });
+    received.truncate(MAX_RECEIVED);
+    drop(received);
+    s.changed();
+}
+
 /// Files sent to "this computer" from the Nearby devices list land in Downloads\LAN Share.
 async fn inbox_upload(State(s): State<St>, Path(name): Path<String>, Query(q): Query<FromQ>, body: Body) -> Result<String, (StatusCode, &'static str)> {
     if !s.cfg.lock().unwrap().inbox {
@@ -1106,13 +1159,7 @@ async fn inbox_upload(State(s): State<St>, Path(name): Path<String>, Query(q): Q
     let dir = config::inbox_dir();
     tokio::fs::create_dir_all(&dir).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "can't create the LAN Share folder in Downloads"))?;
     let saved = save_body(&dir.join(&name), body).await?;
-    println!("Received {} from {}", saved.display(), if q.from.is_empty() { "a device" } else { &q.from });
-    {
-        let mut received = s.received.lock().unwrap();
-        received.push_front(Received { path: saved.clone(), from: q.from.chars().take(60).collect(), at: now() });
-        received.truncate(MAX_RECEIVED);
-    }
-    s.changed();
+    note_received(&s, saved.clone(), &q.from);
     Ok(saved.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
 }
 
@@ -1205,8 +1252,10 @@ async fn list_entries(s: &AppState, share: &str, path: &str) -> Result<Vec<Entry
             let mut rd = tokio::fs::read_dir(dir).await.map_err(|_| StatusCode::NOT_FOUND)?;
             let mut v = vec![];
             while let Ok(Some(e)) = rd.next_entry().await {
+                let name = e.file_name().to_string_lossy().into_owned();
                 let Ok(m) = tokio::fs::metadata(e.path()).await else { continue }; // skip unreadable/broken entries
-                v.push(Entry { name: e.file_name().to_string_lossy().into_owned(), dir: m.is_dir(), size: m.len(), modified: unix(m.modified()) });
+                if resume::is_part(&name) { continue }
+                v.push(Entry { name, dir: m.is_dir(), size: m.len(), modified: unix(m.modified()) });
             }
             v
         }
@@ -1300,15 +1349,16 @@ struct WsQ {
     name: String,
 }
 
-async fn ws(State(s): State<St>, Query(q): Query<WsQ>, up: WebSocketUpgrade) -> Response {
-    up.on_upgrade(move |sock| peer_session(s, q.name, sock))
+async fn ws(State(s): State<St>, Query(q): Query<WsQ>, headers: HeaderMap, up: WebSocketUpgrade) -> Response {
+    let key = access::key(&headers);
+    up.on_upgrade(move |sock| peer_session(s, q.name, key, sock))
 }
 
 /// One websocket = one browser share. It lives exactly as long as the connection.
-async fn peer_session(s: St, name: String, sock: WebSocket) {
+async fn peer_session(s: St, name: String, key: Option<String>, sock: WebSocket) {
     let id = s.next_id.fetch_add(1, Ordering::Relaxed);
     let (tx, rx) = mpsc::unbounded_channel();
-    s.peers.lock().unwrap().insert(id, Peer { name, files: HashMap::new(), tx });
+    s.peers.lock().unwrap().insert(id, Peer { name, files: HashMap::new(), key, tx });
     pump(sock, rx, |t| {
         if let Ok(files) = serde_json::from_str::<HashMap<String, u64>>(t) {
             if let Some(p) = s.peers.lock().unwrap().get_mut(&id) { p.files = files }
@@ -1326,7 +1376,10 @@ async fn pump(mut sock: WebSocket, mut rx: mpsc::UnboundedReceiver<String>, mut 
     let mut last_heard = tokio::time::Instant::now();
     loop {
         tokio::select! {
-            Some(out) = rx.recv() => if sock.send(Message::Text(out.into())).await.is_err() { break },
+            out = rx.recv() => {
+                let Some(out) = out else { break }; // the device was shut out
+                if sock.send(Message::Text(out.into())).await.is_err() { break }
+            }
             _ = ping.tick() => {
                 if last_heard.elapsed() > Duration::from_secs(45) || sock.send(Message::Ping(Bytes::new())).await.is_err() { break }
             }
@@ -1344,6 +1397,8 @@ async fn pump(mut sock: WebSocket, mut rx: mpsc::UnboundedReceiver<String>, mut 
 struct Device {
     name: String,
     kind: String, // "phone" | "computer"
+    key: Option<String>, // the browser's, see access.rs
+    ip: Option<IpAddr>,
     tx: mpsc::UnboundedSender<String>,
 }
 
@@ -1367,15 +1422,16 @@ struct DeviceQ {
     kind: String,
 }
 
-async fn device_ws(State(s): State<St>, Query(q): Query<DeviceQ>, up: WebSocketUpgrade) -> Response {
-    up.on_upgrade(move |sock| device_session(s, q, sock))
+async fn device_ws(State(s): State<St>, ConnectInfo(addr): ConnectInfo<SocketAddr>, Query(q): Query<DeviceQ>, headers: HeaderMap, up: WebSocketUpgrade) -> Response {
+    let key = access::key(&headers);
+    up.on_upgrade(move |sock| device_session(s, q, key, addr.ip(), sock))
 }
 
-async fn device_session(s: St, q: DeviceQ, sock: WebSocket) {
+async fn device_session(s: St, q: DeviceQ, key: Option<String>, ip: IpAddr, sock: WebSocket) {
     let id = s.next_id.fetch_add(1, Ordering::Relaxed);
     let (tx, rx) = mpsc::unbounded_channel();
     let _ = tx.send(serde_json::json!({ "type": "hello", "id": id }).to_string());
-    let device = Device { name: q.name.trim().chars().take(60).collect(), kind: q.kind.chars().take(20).collect(), tx };
+    let device = Device { name: q.name.trim().chars().take(60).collect(), kind: q.kind.chars().take(20).collect(), key, ip: Some(ip), tx };
     s.devices.lock().unwrap().insert(id, device);
     s.changed();
     pump(sock, rx, |_| {}).await;
@@ -1564,6 +1620,33 @@ mod tests {
         assert_eq!(call(phone, "/api/shares", Some("ls_auth=forged".into()), None).await.unwrap().status(), StatusCode::UNAUTHORIZED);
     }
 
+    /// With "Approve new devices" on, a phone gets the page and may ask, and nothing else until it's allowed.
+    #[tokio::test]
+    async fn new_devices_wait() {
+        let state = Arc::new(AppState { url: RwLock::new("http://192.168.0.103:8080".into()), ..Default::default() });
+        state.cfg.lock().unwrap().approve = true;
+        let app = router(state.clone());
+        let call = |from: &str, method: &str, path: &str, cookie: &str| {
+            let mut req = Request::builder().method(method).uri(path).header(header::COOKIE, cookie).header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(r#"{"name":"Phone","kind":"phone"}"#)).unwrap();
+            req.extensions_mut().insert(ConnectInfo::<SocketAddr>(from.parse().unwrap()));
+            app.clone().oneshot(req)
+        };
+        let phone = "192.168.0.50:5000";
+        let page = call(phone, "GET", "/", "").await.unwrap();
+        let cookie = page.headers()[header::SET_COOKIE].to_str().unwrap().split(';').next().unwrap().to_string();
+        for (method, path) in [("GET", "/api/shares"), ("GET", "/f/d1/a.txt"), ("POST", "/api/resume"), ("GET", "/api/text"), ("POST", "/api/access"), ("GET", "/api/settings")] {
+            assert_eq!(call(phone, method, path, &cookie).await.unwrap().status(), StatusCode::LOCKED, "{path}");
+        }
+        assert_eq!(call("127.0.0.1:5000", "GET", "/api/shares", "").await.unwrap().status(), StatusCode::OK);
+        assert_eq!(call(phone, "POST", "/api/join", &cookie).await.unwrap().status(), StatusCode::OK);
+        assert_eq!(access::waiting(&state).iter().map(|w| w.name.as_str()).collect::<Vec<_>>(), ["Phone"]);
+        let key = cookie.strip_prefix("ls_device=").unwrap().to_string();
+        state.cfg.lock().unwrap().allowed.push(access::Allowed { key, name: "Phone".into(), at: 0 });
+        assert_eq!(call(phone, "GET", "/api/shares", &cookie).await.unwrap().status(), StatusCode::OK);
+        assert_eq!(call(phone, "POST", "/api/access", &cookie).await.unwrap().status(), StatusCode::UNPROCESSABLE_ENTITY, "no key in it");
+    }
+
     /// Only a second start on the same computer may bring the window up, and other devices don't see the window as a device.
     #[tokio::test]
     async fn window_is_private() {
@@ -1584,7 +1667,7 @@ mod tests {
 
         for (id, name) in [(7, "window"), (8, "phone")] {
             let (tx, _) = mpsc::unbounded_channel();
-            state.devices.lock().unwrap().insert(id, Device { name: name.into(), kind: "computer".into(), tx });
+            state.devices.lock().unwrap().insert(id, Device { name: name.into(), kind: "computer".into(), key: None, ip: None, tx });
         }
         state.window.store(7, Ordering::Relaxed);
         let Json(list) = devices(State(state)).await;

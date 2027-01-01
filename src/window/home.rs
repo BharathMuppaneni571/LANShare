@@ -7,6 +7,7 @@ use std::{path::Path, sync::atomic::Ordering, time::Duration};
 const SIDE: f32 = 248.0; // the column with the code
 const TILE: f32 = 124.0;
 const ROW: f32 = 62.0;
+const ASK: f32 = 68.0;
 
 impl App {
     /// Returns the device that files are held over.
@@ -18,11 +19,16 @@ impl App {
         let columns = ((wide + 10.0) / 156.0).floor().clamp(2.0, 5.0);
         let device_rows = (devices.len() as f32 / columns).ceil().max(1.0);
 
+        let waiting = crate::access::waiting(&self.b.s);
+        let jobs = crate::activity::jobs(&self.b.s);
+
         // heights first: the page scrolls as one piece
+        let asks_h = waiting.len() as f32 * (ASK + 10.0) + if waiting.is_empty() { 0.0 } else { 14.0 };
+        let jobs_h = if jobs.is_empty() { 0.0 } else { 54.0 + jobs.len() as f32 * ROW + 8.0 };
         let tiles_h = if devices.is_empty() { 76.0 } else { device_rows * (TILE + 10.0) - 10.0 };
         let folders_h = shares.len().max(1) as f32 * ROW + 8.0;
         let others_h = if others.is_empty() { 0.0 } else { 54.0 + others.len() as f32 * ROW + 8.0 };
-        let height = (146.0 + tiles_h + 58.0 + folders_h + others_h + 24.0).max(112.0 + 324.0 + 36.0 + 200.0) - 32.0;
+        let height = (146.0 + asks_h + tiles_h + jobs_h + 58.0 + folders_h + others_h + 24.0).max(112.0 + 324.0 + 36.0 + 200.0) - 32.0;
 
         let mut target = None;
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
@@ -31,16 +37,23 @@ impl App {
             let (x, c, p) = (area.left() + PAD, c(), ui.painter().clone());
 
             let own = shares.iter().filter(|s| s.kind != "device").count();
-            let locked = !self.b.s.cfg.lock().unwrap().pin.is_empty();
+            let (locked, approve) = { let c = self.b.s.cfg.lock().unwrap(); (!c.pin.is_empty(), c.approve) };
             let (title, sub) = match own {
                 0 => ("Nothing shared yet".to_string(), "Add a folder, and every phone and computer on this Wi-Fi can open it."),
-                n => (format!("Sharing {}", backend::count_of(n, "folder")), if locked { "Anyone on this Wi-Fi with the PIN can open them in a browser." } else { "Anyone on this Wi-Fi can open them in a browser." }),
+                n => (format!("Sharing {}", backend::count_of(n, "folder")), if approve { "Devices you allow can open them in a browser." } else if locked { "Anyone on this Wi-Fi with the PIN can open them in a browser." } else { "Anyone on this Wi-Fi can open them in a browser." }),
             };
             theme::text(&p, x, top + 66.0, &title, theme::TITLE, S, c.text, wide);
             theme::text(&p, x, top + 89.0, sub, LABEL, R, c.muted, wide + SIDE);
 
+            // devices that ask to come in
+            let mut y = top + 112.0;
+            for w in &waiting {
+                self.ask(ui, Rect::from_min_size(pos2(x, y), vec2(wide, ASK)), w);
+                y += ASK + 10.0;
+            }
+            y = top + 130.0 + asks_h;
+
             // nearby devices
-            let mut y = top + 130.0;
             let dragging = !self.dragged.is_empty();
             let folders = dragging && self.dragged.iter().all(|f| f.is_dir());
             theme::text(&p, x, y, "Nearby devices", HEADLINE, S, c.text, wide);
@@ -66,8 +79,19 @@ impl App {
                 if self.device(ui, r, *id, name, *phone, dragging, held) { self.pick(frame, Pick::Send(*id, name.clone())) }
             }
 
+            // what is going on right now
+            y += tiles_h;
+            if !jobs.is_empty() {
+                y += 38.0;
+                theme::text(&p, x, y, "Right now", HEADLINE, S, c.text, wide);
+                y += 16.0;
+                theme::rect(&p, Rect::from_min_size(pos2(x, y), vec2(wide, jobs.len() as f32 * ROW + 8.0)), 14, c.surface, Some(c.border));
+                for (i, j) in jobs.iter().enumerate() { self.job(ui, Rect::from_min_size(pos2(x + 4.0, y + 4.0 + i as f32 * ROW), vec2(wide - 8.0, ROW)), j) }
+                y += jobs.len() as f32 * ROW + 8.0;
+            }
+
             // shared folders
-            y += tiles_h + 38.0;
+            y += 38.0;
             theme::text(&p, x, y, "Shared folders", HEADLINE, S, c.text, wide);
             if theme::button_at(ui, x + wide, y - 22.0, true, "Add folder", Some(Icon::Plus), Kind::Primary).0.clicked() { self.pick(frame, Pick::Share) }
             y += 20.0;
@@ -118,6 +142,41 @@ impl App {
             self.received_list(ui, pos2(area.right() - PAD - SIDE, top + 472.0));
         });
         target
+    }
+
+    /// A new device that waits for a yes.
+    fn ask(&self, ui: &Ui, r: Rect, w: &crate::access::Waiting) {
+        let (c, p) = (c(), ui.painter());
+        theme::rect(p, r, 14, c.soft, None);
+        theme::tile(p, Rect::from_min_size(r.min + vec2(14.0, 14.0), vec2(40.0, 40.0)), match w.kind.as_str() { "tv" => Icon::Tv, "phone" => Icon::Phone, _ => Icon::Laptop }, true);
+        let (yes, at) = theme::button_at(ui, r.right() - 14.0, r.center().y - 16.0, true, "Allow", None, Kind::Primary);
+        let (no, at) = theme::button_at(ui, at.left() - 8.0, r.center().y - 16.0, true, "Don't allow", None, Kind::Plain);
+        let room = at.left() - r.left() - 82.0;
+        theme::text(p, r.left() + 68.0, r.top() + 31.0, &format!("{} wants to connect", w.name), BODY, S, c.text, room);
+        theme::text(p, r.left() + 68.0, r.top() + 50.0, &format!("New device at {}", w.ip), SMALL, R, c.muted, room);
+        if yes.clicked() || no.clicked() { crate::access::answer(&self.b.s, &w.key, yes.clicked()) }
+    }
+
+    /// Something a device is doing, with a way to stop it.
+    fn job(&self, ui: &Ui, r: Rect, j: &crate::activity::Job) {
+        use crate::activity::What;
+        let (c, p) = (c(), ui.painter());
+        let (icon, what) = match j.what { What::Watching => (Icon::Play, "Watching"), What::Listening => (Icon::Audio, "Listening"), What::Downloading => (Icon::Download, "Downloading"), What::Uploading => (Icon::Upload, "Uploading") };
+        theme::tile(p, Rect::from_min_size(r.min + vec2(12.0, 12.0), vec2(38.0, 38.0)), icon, false);
+        let (x, w) = (r.left() + 62.0, r.width() - 62.0 - 56.0);
+        theme::text(p, x, r.top() + 24.0, &j.file, BODY, S, c.text, w);
+        let (speed, part) = (j.speed(), j.part());
+        let mut line = format!("{} · {what}", j.who);
+        if let Some(part) = part { line += &format!(" · {}%", (part * 100.0) as u32) }
+        if speed > 1000 { line += &format!(" · {}/s", backend::size(speed)) }
+        theme::text(p, x, r.top() + 42.0, &line, SMALL, R, c.muted, w);
+        if let Some(part) = part {
+            let bar = Rect::from_min_size(pos2(x, r.top() + 51.0), vec2(w, 3.0));
+            let shown = ui.ctx().animate_value_with_time(Id::unique(("job", j.id)), part, 0.25);
+            theme::rect(p, bar, 1, c.strong, None);
+            theme::rect(p, bar.with_max_x(bar.left() + w * shown), 1, c.accent, None);
+        }
+        if theme::icon_button(ui, pos2(r.right() - 26.0, r.center().y), Icon::Close, &format!("Stop {}", j.file)).clicked() { crate::activity::stop(&self.b.s, j.id) }
     }
 
     /// One device. While files go there it shows how far they are. True when it was clicked.

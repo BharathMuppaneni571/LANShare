@@ -50,6 +50,7 @@ enum Pick {
 enum Dialog {
     Confirm { title: String, body: String, yes: &'static str, action: Action },
     ChooseDevice(Vec<PathBuf>),
+    Allowed, // the devices that were let in
 }
 
 #[derive(Clone)]
@@ -57,6 +58,7 @@ enum Action {
     Delete(String, String), // share, path
     ClearNotes,
     Quit,
+    Update(crate::update::Release),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -96,6 +98,7 @@ struct App {
     ffmpeg: bool,
     system_dark: bool, // Linux only
     stopped: Option<String>, // why the server isn't running
+    waiting: usize, // devices that were waiting for a yes when last looked
 }
 
 struct Toast {
@@ -143,7 +146,7 @@ pub fn has_screen() -> bool {
 }
 
 /// Runs on the main thread until LAN Share quits; the server runs on `rt`. An error means no window could be made.
-pub fn run(s: St, rt: tokio::runtime::Handle, hidden: bool) -> Result<(), String> {
+pub fn run(s: St, rt: tokio::runtime::Handle, hidden: bool, updated: bool) -> Result<(), String> {
     let (tx, rx) = channel();
     let server = {
         let (s, tx) = (s.clone(), tx.clone());
@@ -155,6 +158,7 @@ pub fn run(s: St, rt: tokio::runtime::Handle, hidden: bool) -> Result<(), String
             }
         })
     };
+    crate::update::watch(s.clone());
     let icon = image::load_from_memory(include_bytes!("../icon-192.png")).map(|i| i.into_rgba8()).expect("own icon");
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("LAN Share").with_app_id("lanshare")
@@ -169,13 +173,13 @@ pub fn run(s: St, rt: tokio::runtime::Handle, hidden: bool) -> Result<(), String
         viewport = viewport.with_position([-32000.0, -32000.0]).with_active(false); // eframe shows it for one frame
     }
     let options = eframe::NativeOptions { viewport, centered: !hidden, ..Default::default() };
-    let result = eframe::run_native("LAN Share", options, Box::new(move |cc| Ok(Box::new(App::new(cc, s, rt, tx, rx, hidden)))));
+    let result = eframe::run_native("LAN Share", options, Box::new(move |cc| Ok(Box::new(App::new(cc, s, rt, tx, rx, hidden, updated)))));
     if result.is_ok() { server.abort() }
     result.map_err(|e| e.to_string())
 }
 
 impl App {
-    fn new(cc: &eframe::CreationContext, s: St, rt: tokio::runtime::Handle, tx: std::sync::mpsc::Sender<Msg>, rx: Receiver<Msg>, hidden: bool) -> Self {
+    fn new(cc: &eframe::CreationContext, s: St, rt: tokio::runtime::Handle, tx: std::sync::mpsc::Sender<Msg>, rx: Receiver<Msg>, hidden: bool, updated: bool) -> Self {
         let ctx = cc.egui_ctx.clone();
         theme::install_fonts(&ctx);
         let b = Backend::new(s, rt, ctx.clone(), tx);
@@ -197,11 +201,13 @@ impl App {
             drop(list);
             ask.tell(started);
         });
-        Self {
+        let mut app = Self {
             b, rx, tray, screen: Screen::Home, since: f64::NEG_INFINITY, visible: !hidden, drawn: 0, files: Default::default(),
             note: String::new(), notes_seen: 0, pin: None, pin_error: "", toast: None, dialog: None, dialog_since: None, recent: None, pictures: Default::default(), qr: None,
-            dragged: vec![], drag_at: None, received: None, autostart: false, ffmpeg: true, system_dark: false, stopped: None,
-        }
+            dragged: vec![], drag_at: None, received: None, autostart: false, ffmpeg: true, system_dark: false, stopped: None, waiting: 0,
+        };
+        if updated { app.say(concat!("LAN Share is now version ", env!("CARGO_PKG_VERSION"))) }
+        app
     }
 
     fn handle(&mut self, ctx: &egui::Context, m: Msg) {
@@ -279,6 +285,7 @@ impl App {
             }
             Action::ClearNotes => crate::forget_texts(&self.b.s),
             Action::Quit => self.quit(),
+            Action::Update(r) => crate::update::install(&self.b.s, r),
         }
     }
 
@@ -364,14 +371,15 @@ impl App {
         let row = |i: f32| Rect::from_min_size(pos2(side.left() + 12.0, top + 82.0 + i * 42.0), vec2(SIDEBAR - 24.0, 36.0));
         let picked = SCREENS.iter().position(|s| s.0 == self.screen).unwrap_or(0);
         theme::rect(&p, row(theme::nav_position(ui.ctx(), picked)), 11, if c.dark { c.hover } else { c.surface }, (!c.dark).then_some(c.border));
-        let unread = self.unread();
+        let (unread, waiting) = (self.unread(), crate::access::waiting(&self.b.s).len());
         for (i, (screen, icon, label)) in SCREENS.into_iter().enumerate() {
             let (r, on) = (row(i as f32), i == picked);
             let resp = theme::click(ui, r, Id::unique(("nav", i)), label, 11);
             theme::icon(&p, Rect::from_min_size(r.min + vec2(12.0, 9.0), vec2(18.0, 18.0)), icon, if on { c.accent_text } else if resp.hovered() { c.text } else { c.muted });
             theme::text(&p, r.left() + 40.0, r.top() + 23.0, label, BODY, if on { S } else { R }, c.text, 100.0);
-            if screen == Screen::Clipboard && unread > 0 && !on {
-                let label = unread.min(99).to_string();
+            let count = match screen { Screen::Clipboard => unread, Screen::Home => waiting, _ => 0 };
+            if count > 0 && !on {
+                let label = count.min(99).to_string();
                 let w = (theme::width(&p, &label, 11.5, S) + 11.0).max(20.0);
                 let badge = Rect::from_min_size(pos2(r.right() - 12.0 - w, r.top() + 9.0), vec2(w, 18.0));
                 theme::rect(&p, badge, 9, c.accent, None);
@@ -382,6 +390,8 @@ impl App {
                 self.open(ui.ctx(), screen);
             }
         }
+
+        self.update_pill(ui, Rect::from_min_size(pos2(side.left() + 12.0, side.bottom() - 124.0), vec2(SIDEBAR - 24.0, 40.0)));
 
         let (dot, title, sub) = if self.stopped.is_some() {
             (c.err, "Not sharing", String::new())
@@ -394,6 +404,51 @@ impl App {
         p.circle_filled(pos2(x, y - 50.0), 4.0, dot);
         theme::text(&p, x + 14.0, y - 46.0, title, 13.0, S, c.text, 160.0);
         theme::text(&p, x + 14.0, y - 27.0, &sub, SMALL, R, c.muted, 160.0);
+    }
+
+    /// A new version, above the line that says whether LAN Share is sharing.
+    fn update_pill(&mut self, ui: &Ui, r: Rect) {
+        use crate::update::State;
+        let (c, p) = (c(), ui.painter());
+        let (label, part) = match self.b.s.updates.state() {
+            State::Available(_) => ("Update available".to_string(), None),
+            State::Downloading(_, part) => ("Updating…".to_string(), Some(part)),
+            State::Installing(_) => ("Finish the installer".to_string(), None),
+            State::Ready(_) => ("Restarting soon".to_string(), None),
+            State::Failed(_, Some(_)) => ("Update didn't work".to_string(), None), // why is in Settings
+            _ => return,
+        };
+        let resp = theme::click(ui, r, Id::unique("update"), &label, 12);
+        theme::rect(p, r, 12, c.soft, None);
+        if let Some(part) = part { theme::rect(&p.with_clip_rect(r.with_max_x(r.left() + r.width() * part)), r, 12, c.accent.gamma_multiply(0.18), None) }
+        theme::icon(p, Rect::from_min_size(r.min + vec2(12.0, 11.0), vec2(18.0, 18.0)), Icon::Refresh, c.accent_text);
+        theme::text(p, r.left() + 40.0, r.top() + 25.0, &label, LABEL, S, c.accent_text, r.width() - 52.0);
+        if resp.clicked() {
+            if let State::Failed(..) = self.b.s.updates.state() { self.open(ui.ctx(), Screen::Settings) } else { self.update_clicked(ui.ctx()) }
+        }
+    }
+
+    /// From the sidebar or Settings.
+    fn update_clicked(&mut self, ctx: &egui::Context) {
+        use crate::update::{State, INSTALLS, RELEASE_PAGE};
+        match self.b.s.updates.state() {
+            State::Available(r) | State::Failed(_, Some(r)) if INSTALLS => {
+                let how = if MAC { "The Mac's installer opens when it's downloaded. LAN Share restarts by itself once you've gone through it." } else { "LAN Share downloads it and restarts by itself. Phones reconnect on their own." };
+                self.dialog = Some(Dialog::Confirm { title: format!("Update to {}?", r.version), body: how.into(), yes: "Update", action: Action::Update(r) });
+            }
+            State::Available(_) => { system::open(RELEASE_PAGE.as_ref()); }
+            State::Ready(_) => self.start_new_version(ctx),
+            State::Downloading(..) | State::Installing(_) | State::Checking => self.open(ctx, Screen::Settings),
+            _ => {
+                let s = self.b.s.clone();
+                std::thread::spawn(move || crate::update::look(&s, true));
+            }
+        }
+    }
+
+    fn start_new_version(&mut self, _: &egui::Context) {
+        if crate::update::start_again(!self.visible) { self.quit() }
+        self.say("Couldn't start the new version. Quit LAN Share and open it again.");
     }
 
     /// "192.168.0.103:8080", or None without a network.
@@ -511,7 +566,7 @@ impl App {
                 let (r, _) = ui.allocate_exact_size(vec2(400.0, text.size().y + 126.0), Sense::hover());
                 theme::text(ui.painter(), r.left() + 24.0, r.top() + 37.0, title, HEADLINE, S, c.text, 352.0);
                 ui.painter().galley(r.min + vec2(24.0, 50.0), text, c.muted);
-                let (go, at) = theme::button_at(ui, r.right() - 20.0, r.bottom() - 52.0, true, yes, None, if matches!(action, Action::Quit) { Kind::Primary } else { Kind::Danger });
+                let (go, at) = theme::button_at(ui, r.right() - 20.0, r.bottom() - 52.0, true, yes, None, if matches!(action, Action::Quit | Action::Update(_)) { Kind::Primary } else { Kind::Danger });
                 let (no, _) = theme::button_at(ui, at.left() - 8.0, r.bottom() - 52.0, true, "Cancel", None, Kind::Plain);
                 let yes = go.clicked() || !no.has_focus() && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Enter));
                 if yes { chosen = Some(action.clone()) }
@@ -540,6 +595,26 @@ impl App {
                         keep = false;
                     }
                 }
+            }
+            Dialog::Allowed => {
+                let all = self.b.s.cfg.lock().unwrap().allowed.clone();
+                let shown = all.len().clamp(1, 6) as f32;
+                let (r, _) = ui.allocate_exact_size(vec2(400.0, 96.0 + shown * 54.0), Sense::hover());
+                theme::text(ui.painter(), r.left() + 24.0, r.top() + 37.0, "Allowed devices", HEADLINE, S, c.text, 290.0);
+                theme::text(ui.painter(), r.left() + 24.0, r.top() + 57.0, "A removed device has to ask again.", SMALL, R, c.muted, 330.0);
+                if theme::icon_button(ui, pos2(r.right() - 32.0, r.top() + 32.0), Icon::Close, "Close").clicked() { keep = false }
+                if all.is_empty() { theme::text(ui.painter(), r.left() + 24.0, r.top() + 104.0, "No device has been allowed yet.", 13.0, R, c.muted, 330.0); }
+                let list = Rect::from_min_size(pos2(r.left() + 12.0, r.top() + 74.0), vec2(376.0, shown * 54.0));
+                let mut ui = ui.new_child(UiBuilder::new().max_rect(list));
+                egui::ScrollArea::vertical().auto_shrink(false).show(&mut ui, |ui| {
+                    for a in all.iter().rev() {
+                        let (row, _) = ui.allocate_exact_size(vec2(376.0, 54.0 - ui.spacing().item_spacing.y), Sense::hover());
+                        theme::tile(ui.painter(), Rect::from_min_size(row.min + vec2(12.0, 6.0), vec2(38.0, 38.0)), if a.key.starts_with("tv:") { Icon::Tv } else { Icon::Phone }, true);
+                        theme::text(ui.painter(), row.left() + 62.0, row.top() + 21.0, &a.name, BODY, S, c.text, 220.0);
+                        theme::text(ui.painter(), row.left() + 62.0, row.top() + 39.0, &format!("Allowed {}", backend::ago(a.at)), SMALL, R, c.muted, 220.0);
+                        if theme::button_at(ui, row.right() - 12.0, row.top() + 9.0, true, "Remove", None, Kind::Plain).0.clicked() { crate::access::forget(&self.b.s, &a.key) }
+                    }
+                });
             }
         }});
         if keep && !modal.should_close() { self.dialog = Some(d) }
@@ -602,6 +677,25 @@ impl eframe::App for App {
             self.drawn += 1;
             self.hide(ctx); // started in the background, and eframe has just shown it
         }
+        // the new version is in place: start it once nobody is in the middle of something
+        if let crate::update::State::Ready(_) = self.b.s.updates.state() {
+            let busy = !crate::activity::jobs(&self.b.s).is_empty() || self.b.sends.lock().unwrap().values().any(|o| o.state == backend::SendState::Sending) || self.dialog.is_some();
+            if busy { ctx.request_repaint_after(Duration::from_secs(1)) } else { self.start_new_version(ctx) }
+        }
+        // a new device asks to come in: show it
+        let asking = crate::access::waiting(&self.b.s);
+        let waiting = asking.len();
+        if waiting > self.waiting {
+            if self.screen != Screen::Home { self.say(format!("{} wants to connect. Answer on Home.", asking[waiting - 1].name)) }
+            if !self.visible {
+                self.show(ctx);
+                self.open(ctx, Screen::Home);
+            } else if !ctx.input(|i| i.focused) {
+                ctx.send_viewport_cmd(ViewportCommand::RequestUserAttention(UserAttentionType::Critical));
+            }
+        }
+        self.waiting = waiting;
+        if waiting > 0 { ctx.request_repaint_after(Duration::from_secs(2)) } // it may leave again
         // a file arrived: say so, and blink in the taskbar if the window isn't in front
         let newest = self.b.s.received.lock().unwrap().front().filter(|r| !r.from.is_empty()).cloned();
         if let Some(r) = newest.filter(|r| self.received.as_ref().is_none_or(|seen| (seen.at, &seen.path) != (r.at, &r.path))) {
@@ -670,7 +764,8 @@ impl eframe::App for App {
             if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, key)) { self.open(&ctx, SCREENS[i].0) }
         }
         let busy = self.b.sends.lock().unwrap().values().any(|o| o.state == backend::SendState::Sending);
-        ctx.request_repaint_after(if busy { Duration::from_millis(100) } else { Duration::from_secs(5) }); // "2 min ago", computers that left
+        let active = self.screen == Screen::Home && !crate::activity::jobs(&self.b.s).is_empty();
+        ctx.request_repaint_after(if busy { Duration::from_millis(100) } else if active { Duration::from_millis(250) } else { Duration::from_secs(5) }); // "2 min ago", computers that left
     }
 
     fn clear_color(&self, _: &egui::Visuals) -> [f32; 4] {

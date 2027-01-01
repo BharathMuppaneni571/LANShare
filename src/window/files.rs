@@ -553,13 +553,20 @@ impl App {
         let first = inner.bottom() - acts.len() as f32 * 42.0 + 6.0;
 
         // picture, name, facts; a small window leaves the picture less room
-        let h = (if kind == FileKind::Video { 138.0f32 } else { 172.0 }).min(first - inner.top() - 110.0);
+        let shown = self.picture(place, &full, modified, dir, dir);
+        let poster = shown.as_ref().map(|t| t.tex.aspect_ratio()).filter(|a| *a < 0.9); // upright: shown whole, not cropped
+        let h = (if poster.is_some() { 230.0f32 } else if kind == FileKind::Video { 138.0 } else { 172.0 }).min(first - inner.top() - 110.0);
         let mut y = inner.top();
         if h > 60.0 {
             let pic = Rect::from_min_size(inner.min, vec2(inner.width(), h));
-            match self.picture(place, &full, modified, dir, dir) {
+            match shown {
                 Some(tex) => {
-                    theme::cover(&p, pic, 11, &tex);
+                    if let Some(a) = poster {
+                        theme::rect(&p, pic, 11, c.hover, None);
+                        theme::cover(&p, Rect::from_center_size(pic.center(), vec2(h * a, h)), 11, &tex);
+                    } else {
+                        theme::cover(&p, pic, 11, &tex);
+                    }
                     if kind == FileKind::Video && !dir {
                         p.circle_filled(pic.center(), 24.0, Color32::from_black_alpha(130));
                         p.add(egui::Shape::convex_polygon([vec2(-7.0, -11.0), vec2(12.0, 0.0), vec2(-7.0, 11.0)].map(|v| pic.center() + v).to_vec(), Color32::WHITE, Stroke::NONE));

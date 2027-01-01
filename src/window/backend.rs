@@ -51,7 +51,7 @@ impl Backend {
         let me = s.next_id.fetch_add(1, Ordering::Relaxed);
         let (device_tx, inbox) = mpsc::unbounded_channel();
         s.window.store(me, Ordering::Relaxed);
-        s.devices.lock().unwrap().insert(me, Device { name: crate::computer_name(), kind: "computer".into(), tx: device_tx });
+        s.devices.lock().unwrap().insert(me, Device { name: crate::computer_name(), kind: "computer".into(), key: None, ip: None, tx: device_tx });
         let b = Self { s, rt, ctx, tx, sends: Default::default(), me, decoding: Arc::new(Semaphore::new(3)) };
         b.rt.spawn(b.clone().answer(inbox));
         b
@@ -515,7 +515,7 @@ mod tests {
         let (tx, _rx) = std::sync::mpsc::channel();
         let b = Backend::new(s.clone(), Handle::current(), Default::default(), tx);
         let (phone_tx, mut phone) = mpsc::unbounded_channel();
-        s.devices.lock().unwrap().insert(900, Device { name: "Phone".into(), kind: "phone".into(), tx: phone_tx });
+        s.devices.lock().unwrap().insert(900, Device { name: "Phone".into(), kind: "phone".into(), key: None, ip: None, tx: phone_tx });
         // phones never see the window as a second copy of this computer
         let Json(seen) = crate::devices(State(s.clone())).await;
         assert!(seen.as_array().unwrap().iter().all(|d| d["id"] != b.me));

@@ -11,6 +11,7 @@ mime_guess = "2.0.5"
 qrcode = { version = "0.15.0", default-features = false, features = ["svg"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.157"
+socket2 = "0.6" # already in the tree through tokio
 suppaftp = { version = "13.1.0", default-features = false, features = ["tokio"] }
 tokio = { version = "1.54.1", features = ["full"] }
 tokio-stream = "0.1.19"
@@ -25,6 +26,9 @@ zip = { version = "9.9.0", default-features = false }
 eframe = { version = "0.37.0", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "system_fonts", "wayland", "x11"] }
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "gif", "webp", "bmp"] }
 rfd = "0.18.0"
+# the updater
+sha2 = "0.10"
+ureq = { version = "~3.5", features = ["platform-verifier"] } # 3.6 changes to a C library that needs more tools to build
 
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 tray-icon = { version = "0.28.0", default-features = false }

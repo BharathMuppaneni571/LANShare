@@ -18,6 +18,10 @@ pub struct Config {
     pub secret: u64,      // salts the PIN cookie so it survives restarts but can't be forged
     pub theme: Theme,     // of the app window
     pub close_quits: bool, // closing the app window stops sharing too
+    pub approve: bool,     // a new device waits until it's allowed here
+    pub allowed: Vec<crate::access::Allowed>,
+    pub tv: bool,          // TVs can play from the shared folders; they can't type a PIN
+    pub updates: bool,     // look for a new version now and then
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
@@ -31,7 +35,7 @@ pub enum Theme {
 
 impl Default for Config {
     fn default() -> Self {
-        Self { folders: vec![], ftp: vec![], upload: false, pin: String::new(), port: 8080, inbox: true, delete: false, secret: crate::new_token(), theme: Theme::System, close_quits: false }
+        Self { folders: vec![], ftp: vec![], upload: false, pin: String::new(), port: 8080, inbox: true, delete: false, secret: crate::new_token(), theme: Theme::System, close_quits: false, approve: false, allowed: vec![], tv: false, updates: true }
     }
 }
 
@@ -185,5 +189,6 @@ mod tests {
         let c: Config = serde_json::from_str(r#"{"folders":["C:\\x"]}"#).unwrap();
         assert_eq!(c.port, 8080);
         assert!(c.inbox);
+        assert!(!c.approve && !c.tv, "both wait to be turned on");
     }
 }

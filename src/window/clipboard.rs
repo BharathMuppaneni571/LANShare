@@ -27,16 +27,18 @@ impl App {
         }));
         if card_clicked { ui.memory_mut(|m| m.request_focus(id)) } // after the field, which gives up its focus on a click outside
         let ready = !self.note.trim().is_empty();
-        let send = ui.add_enabled_ui(ready, |ui| {
-            if !ready { ui.multiply_opacity(0.45) }
-            theme::button(ui, Rect::from_min_size(pos2(card.right() - 92.0, card.bottom() - 42.0), vec2(80.0, 32.0)), "Send", None, Kind::Primary)
-        }).inner;
+        let r = Rect::from_min_size(pos2(card.right() - 92.0, card.bottom() - 42.0), vec2(80.0, 32.0));
+        let send = ready && theme::button(ui, r, "Send", None, Kind::Primary).clicked();
+        if !ready {
+            theme::rect(&p, r, 16, c.hover, None);
+            theme::text_center(&p, r.center().x, r.center().y + 5.0, "Send", theme::BODY, theme::S, c.muted, r.width());
+        }
         let paste = Rect::from_min_size(pos2(card.right() - 190.0, card.bottom() - 42.0), vec2(90.0, 32.0));
         if theme::button(ui, paste, "Paste", Some(Icon::Clipboard), Kind::Plain).clicked() {
             ui.memory_mut(|m| m.request_focus(id));
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::RequestPaste);
         }
-        if ready && (send.clicked() || send_key) {
+        if send || ready && send_key {
             match crate::post_text(&self.b.s, &crate::computer_name(), &self.note) {
                 Ok(()) => self.note.clear(),
                 Err(e) => self.say(e),
