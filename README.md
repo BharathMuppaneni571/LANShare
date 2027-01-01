@@ -1,19 +1,38 @@
+<div align="center">
+
+<img src="src/icon-512.png" alt="LAN Share logo" width="96" />
+
 # LAN Share
 
-Share folders with every phone, tablet and computer on your home network. Run one small program on one computer; everything else just needs a web browser. No accounts, no cloud, nothing to install on your phone.
+**Share folders with every phone, tablet and computer on your home network.**
+Run one small program on one computer; everything else just needs a web browser. No accounts, no cloud, nothing to install on your phone.
 
-Written in Rust, as a single executable with the web page built in. Runs on Windows, Linux and macOS.
+[![Latest release](https://img.shields.io/github/v/release/BharathMuppaneni571/LANShare?label=release&sort=semver&display_name=tag&cacheSeconds=300)](https://github.com/BharathMuppaneni571/LANShare/releases/latest)
+[![Build](https://img.shields.io/github/actions/workflow/status/BharathMuppaneni571/LANShare/release.yml?branch=main&label=build)](https://github.com/BharathMuppaneni571/LANShare/actions)
+![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-informational)
+![Built with Rust](https://img.shields.io/badge/built%20with-Rust-orange)
 
-- [Features](#features)
-- [Install](#install)
-- [Quick start](#quick-start)
-- [Using it](#using-it)
-- [Command line](#command-line)
-- [Settings and files](#settings-and-files)
-- [Security](#security)
-- [Troubleshooting](#troubleshooting)
-- [Build from source](#build-from-source)
-- [Publishing a release](#publishing-a-release)
+[Download](#download) · [Features](#features) · [Getting started](#getting-started) · [How to use it](#how-to-use-it) · [Tech specs](#tech-specs) · [Security](#security) · [Troubleshooting](#troubleshooting) · [Build from source](#build-from-source) · [Credits](#third-party-software-and-licences)
+
+</div>
+
+---
+
+## Download
+
+Every file is on the [latest release page](https://github.com/BharathMuppaneni571/LANShare/releases/latest).
+
+| Platform | File | Notes |
+| --- | --- | --- |
+| **Windows** 10/11 (x64) | `lanshare-windows-x64.exe` | Portable single file, nothing to install |
+| **Debian, Ubuntu, Mint** (x64) | `lanshare-linux-x64.deb` | Adds LAN Share to the applications menu |
+| **Any other Linux** (x64) | [lanshare-linux-x64.tar.gz](https://github.com/BharathMuppaneni571/LANShare/releases/latest/download/lanshare-linux-x64.tar.gz) | One static program that runs on any distribution |
+| **macOS**, Apple silicon (M1 or later) | `lanshare-macos-apple-silicon.pkg` or [.tar.gz](https://github.com/BharathMuppaneni571/LANShare/releases/latest/download/lanshare-macos-apple-silicon.tar.gz) | The `.tar.gz` has no installer |
+| **macOS**, Intel | `lanshare-macos-intel.pkg` or [.tar.gz](https://github.com/BharathMuppaneni571/LANShare/releases/latest/download/lanshare-macos-intel.tar.gz) | The `.tar.gz` has no installer |
+
+[SHA256SUMS.txt](https://github.com/BharathMuppaneni571/LANShare/releases/latest/download/SHA256SUMS.txt) lists the checksums. All versions and release notes are on the [Releases page](https://github.com/BharathMuppaneni571/LANShare/releases).
+
+> **Version 0.1.0** has the Windows program as `lanshare-windows-x64.zip`, and no `.deb` or `.pkg`. Unzip it and run `lanshare.exe`. The `.exe`, `.deb` and `.pkg` files come with releases after 0.1.0.
 
 ## Features
 
@@ -41,26 +60,16 @@ Written in Rust, as a single executable with the web page built in. Runs on Wind
 ### Differences between systems
 
 | | Windows | Linux | macOS |
-|---|:-:|:-:|:-:|
+| --- | :-: | :-: | :-: |
 | Everything listed above | ✅ | ✅ | ✅ |
 | "Add folder…" opens a folder picker | ✅ | needs `zenity` | ✅ |
 | Tray icon | ✅ | – | – |
 
 Without `zenity`, type the folder's path in Settings instead.
 
-## Install
+## Getting started
 
-Download the file for your system from the [Releases page](https://github.com/BharathMuppaneni571/LANShare/releases). If there is no release yet, [build from source](#build-from-source).
-
-| System | File |
-|---|---|
-| Windows 10/11, 64-bit | `lanshare-windows-x64.exe` |
-| Debian, Ubuntu, Mint (64-bit Intel/AMD) | `lanshare-linux-x64.deb` |
-| Any other Linux (64-bit Intel/AMD) | `lanshare-linux-x64.tar.gz` |
-| Mac with Apple silicon (M1 or later) | `lanshare-macos-apple-silicon.pkg` |
-| Mac with an Intel processor | `lanshare-macos-intel.pkg` |
-
-`SHA256SUMS.txt` in each release lists the checksums. The Mac versions also come as `.tar.gz`, without an installer.
+### Install
 
 **Windows:** there is nothing to install: put the `.exe` where you want to keep it and run it. It isn't code-signed, so SmartScreen may warn you: choose **More info → Run anyway**. When the firewall asks, allow access on **private networks**, or other devices won't be able to connect.
 
@@ -79,6 +88,14 @@ tar -xzf lanshare-linux-x64.tar.gz
 
 **macOS:** the installer isn't signed or notarised by Apple, so macOS blocks it the first time. Try to open it once, then go to **System Settings → Privacy & Security** and choose **Open Anyway**. Afterwards, run `lanshare` in Terminal. To remove it, run `sudo rm /usr/local/bin/lanshare`.
 
+With the `.tar.gz` instead, remove macOS's download flag before the first run (on an Intel Mac, use the `macos-intel` file):
+
+```sh
+tar -xzf lanshare-macos-apple-silicon.tar.gz
+xattr -d com.apple.quarantine lanshare
+./lanshare ~/Movies
+```
+
 **FFmpeg (optional)**, for thumbnails and for playing every video format. Restart LAN Share after installing it.
 
 | System | Command |
@@ -87,7 +104,7 @@ tar -xzf lanshare-linux-x64.tar.gz
 | macOS | `brew install ffmpeg` |
 | Debian / Ubuntu | `sudo apt install ffmpeg` |
 
-## Quick start
+### First run
 
 1. Start LAN Share with the folders you want to share:
 
@@ -102,17 +119,84 @@ The folders are remembered, so next time you can start it without any. You can a
 
 To stop it, press `Ctrl+C`, or choose **Settings → Quit LAN Share** on the computer (on Windows also **Quit** in the tray icon's menu).
 
-## Using it
+## How to use it
 
-- **Settings** can only be changed on the computer running LAN Share. There you add and remove folders, allow uploads and deleting, set the PIN, choose whether the computer accepts files sent to it, and have LAN Share start with the computer. If you later move the program, turn that last one off and on again.
-- **Share** (on any device) shares files or a folder from that device's browser. Keep the page open with the screen on while others download. iPhones can share files but not folders.
-- **Sending to a device:** every open LAN Share page is listed as a nearby device. Files sent to the computer itself are saved in `Downloads/LAN Share` without a prompt; you can turn this off in Settings.
-- **Deleting** is always possible on the computer itself, and off by default for other devices. Files in shared folders go to the Recycle Bin or Trash. On FTP storage **deleting is permanent**.
-- **Add to Home screen** in your phone's browser gives you an app-like icon.
+### Find your way around
+
+The home page shows the nearby devices, the videos you can continue watching, everything shared on the network, and other computers running LAN Share. The buttons at the top are:
+
+| Button | What it does |
+| --- | --- |
+| **Settings** (gear) | Folders, permissions, PIN and startup. Shown only on the computer running LAN Share. |
+| **Clipboard** | Text and links that every connected device can see |
+| **Connect** | The QR code and address for adding another device |
+| **Share** | Shares files or a folder from the device you are holding |
+
+### Browse, search and download
+
+1. Open a share, then open folders as usual. Your phone's Back button goes back one folder.
+2. Sort by name, newest or largest, show only videos, photos, music or documents, and switch between list and grid. Each device remembers its own choice.
+3. Type in **Search this share** to find files by name in every subfolder.
+4. Use the download button beside a file, or **Download ZIP** for the whole folder.
+
+Folders named like `The Matrix (1999)` show as a movie library, with posters if FFmpeg is installed. A picture with `poster`, `cover` or `folder` in its name is used first; otherwise the poster is a frame from the largest video.
 
 Search and ZIP download don't work on FTP storage, and ZIP download doesn't work on folders shared from a browser.
 
-## Command line
+### Watch videos, play music and view photos
+
+- Tap a photo, song or video to open it. Move to the next one with the arrow buttons or the `←` `→` keys, or by swiping on a photo.
+- **Subtitles:** put the `.srt` or `.vtt` file in the same folder. One that starts with the video's name is picked first.
+- **Continue watching:** a video you leave after 30 seconds resumes where you stopped, on that device.
+- **Other formats:** with FFmpeg, videos a browser can't play, such as MKV, AVI and HEVC, are converted while you watch. Without it, download them instead.
+
+### Upload into a shared folder
+
+1. On the computer, turn on **Settings → Let them upload into shared folders and the router drive**.
+2. On any device, open the folder and choose **Upload**. On a computer you can also drag files into the page.
+
+An upload never overwrites a file: a second `photo.jpg` is saved as `photo (1).jpg`.
+
+### Send files to one device
+
+1. Open LAN Share on both devices. Each open page is listed under **Nearby devices**; **Rename** changes how yours appears.
+2. Tap the other device and pick the files.
+3. The other person chooses **Accept** or **Decline**. Accepted files go to that device's downloads.
+
+Files sent to the computer running LAN Share are saved in `Downloads/LAN Share` without a prompt. You can turn this off in Settings.
+
+### Share from a phone or another computer
+
+Tap **Share**, name the device, and pick a folder or files. Keep the page open with the screen on while others download. iPhones can share files but not folders. To stop, tap the **×** beside what you are sharing.
+
+### Shared clipboard
+
+Open **Clipboard**, type or paste text or a link, and press **Send** (`Ctrl+Enter`, or `Cmd+Enter` on a Mac). Every connected device sees it and can copy it. Notes are kept only in memory and are gone when the program stops.
+
+### Delete files
+
+Deleting is always possible on the computer itself, and off by default for other devices. Files in shared folders go to the Recycle Bin or Trash. On FTP storage **deleting is permanent**, and a folder must be empty first.
+
+### Settings
+
+Settings can only be changed on the computer running LAN Share.
+
+| Setting | Default |
+| --- | --- |
+| Folders shared from this computer | None |
+| Let other devices upload | Off |
+| Accept files sent to this computer | On |
+| Let other devices delete | Off |
+| PIN lock (4 to 12 digits) | Off |
+| Start LAN Share with this computer | Off |
+
+If you later move the program, turn **Start LAN Share with this computer** off and on again.
+
+### Add it to your home screen
+
+**Add to Home screen** in your phone's browser gives you an app-like icon.
+
+### Command line
 
 ```
 lanshare [options] [folder ...]
@@ -131,16 +215,59 @@ lanshare [options] [folder ...]
 
 The port, uploads, PIN, FTP servers and folders are remembered for the next run.
 
-## Settings and files
+## Tech specs
+
+| | |
+| --- | --- |
+| **Language** | Rust (2024 edition), async on Tokio |
+| **Web server** | axum, built into the program |
+| **Web interface** | One HTML page with plain JavaScript and CSS, built into the program. No framework, and nothing loaded from other sites. |
+| **Package** | A single executable. FFmpeg is optional and separate. |
+| **Release builds** | Windows x64, Linux x64 (static, musl), macOS Apple silicon and Intel |
+| **Web port** | TCP 8080, on all IPv4 network interfaces. Change it with `--port`. |
+| **Discovery port** | UDP 45454. Each computer announces itself every 5 seconds and drops off the list after 20 seconds of silence. |
+| **Protocols** | HTTP with byte ranges for seeking, WebSocket for live devices and browser shares, anonymous FTP for router storage |
+| **Encryption** | None (plain HTTP and FTP). See [Security](#security). |
+| **Who can connect** | Private, link-local and loopback addresses only |
+
+### How transfers work
+
+- **Shared folders** are read straight from disk and streamed.
+- **ZIP downloads** are made while they download, without compression and without a temporary file.
+- **Browser shares and device-to-device sends** pass through the computer running LAN Share, which streams them from one browser to the other and doesn't store them.
+- **Uploads** are written as they arrive. If one breaks off, the partial file is removed.
+
+### Video conversion
+
+Needs FFmpeg, including its `ffprobe` tool.
+
+| | |
+| --- | --- |
+| **Played as is** | MP4, M4V, MOV and WebM with H.264, VP8, VP9 or AV1 video, and AAC, MP3, Opus, Vorbis or FLAC audio (or none) |
+| **Converted** | Everything else, to MP4 with H.264 video up to 1920 pixels wide and AAC stereo audio. H.264 video is copied rather than re-encoded, which uses little processor time. |
+| **Thumbnails** | JPEG, 360 pixels wide, made once and kept in the settings folder |
+
+### Limits
+
+| | |
+| --- | --- |
+| Search results | 300 files |
+| Files in one send to a device | 1,000 |
+| Shared clipboard | The last 50 notes, up to 20,000 characters each |
+| Video conversions at once | 2; starting a third stops the oldest |
+| Downloads at once from one FTP server | 3; starting a fourth stops the oldest |
+| Wrong PINs | 5, then a one-minute wait for that device |
+
+LAN Share sets no size limit of its own on files.
+
+### Where data is kept
 
 | | Windows | Linux, macOS |
-|---|---|---|
+| --- | --- | --- |
 | Settings and thumbnails | `%APPDATA%\LAN Share` | `~/.config/lanshare` |
 | Received files | `Downloads\LAN Share` | `~/Downloads/LAN Share` |
 
-Delete the settings folder to start fresh. The shared clipboard is kept only in memory and is gone when the program stops.
-
-LAN Share uses TCP port 8080 for the web page (change it with `--port`) and UDP port 45454 to find other LAN Share computers.
+Delete the settings folder to start fresh.
 
 ## Security
 
@@ -151,6 +278,8 @@ LAN Share is meant for a network you trust, such as your home Wi-Fi.
 - Connections from public internet addresses are refused. Don't forward its port on your router or put it behind a reverse proxy or tunnel: visitors would then appear to come from your own network.
 - Five wrong PINs lock a device out for a minute.
 - The PIN is stored unencrypted in the settings file.
+- Entering the PIN once keeps a browser signed in for up to a year, or until you change the PIN. The computer running LAN Share never needs it.
+- Settings can only be changed on that computer.
 
 ## Troubleshooting
 
@@ -185,9 +314,9 @@ The program is `target/release/lanshare` (`lanshare.exe` on Windows). Run the te
 | `src/discover.rs` | Finding other LAN Share computers |
 | `src/tray.rs` | Windows tray icon |
 
-## Publishing a release
+### Publishing a release
 
-GitHub Actions tests and builds every push to `main` on Windows, Linux and macOS. To publish a release:
+[GitHub Actions](.github/workflows/release.yml) tests and builds every push to `main` on Windows, Linux and macOS. To publish a release:
 
 1. Set the new `version` in `Cargo.toml`, run `cargo build` to update `Cargo.lock`, then commit and push both.
 2. Push a tag with the same version:
@@ -197,4 +326,37 @@ GitHub Actions tests and builds every push to `main` on Windows, Linux and macOS
    git push origin v0.1.1
    ```
 
-The workflow builds the downloads for every system (see `package.sh`) and publishes them on the Releases page.
+The workflow builds the downloads for every system (see [package.sh](package.sh)) and publishes them on the Releases page.
+
+## Third-party software and licences
+
+LAN Share is built on great open-source work. These libraries are used directly, each under its own licence:
+
+| Library | Used for | Licence |
+| --- | --- | --- |
+| [axum](https://github.com/tokio-rs/axum) | Web server and WebSockets | MIT |
+| [tokio](https://github.com/tokio-rs/tokio) and tokio-stream | Async runtime and streaming | MIT |
+| [tower](https://github.com/tower-rs/tower) and [tower-http](https://github.com/tower-rs/tower-http) | Serving files | MIT |
+| [futures-util](https://github.com/rust-lang/futures-rs) | Reading uploads as a stream | MIT or Apache-2.0 |
+| [serde](https://github.com/serde-rs/serde) and [serde_json](https://github.com/serde-rs/json) | Settings and messages (JSON) | MIT or Apache-2.0 |
+| [suppaftp](https://github.com/veeso/suppaftp) | FTP storage | MIT or Apache-2.0 |
+| [zip](https://github.com/zip-rs/zip2) | ZIP downloads | MIT |
+| [trash](https://github.com/ArturKovacs/trash) | Recycle Bin and Trash | MIT |
+| [qrcode](https://github.com/kennytm/qrcode-rust) | QR codes | MIT or Apache-2.0 |
+| [mime_guess](https://github.com/abonander/mime_guess) | Recognising file types | MIT |
+| [tray-icon](https://github.com/tauri-apps/tray-icon) | Tray icon (Windows only) | MIT or Apache-2.0 |
+| [windows-sys](https://github.com/microsoft/windows-rs) | Windows system calls (Windows only) | MIT or Apache-2.0 |
+
+These libraries bring in others of their own. Most are also MIT or Apache-2.0; a few use similar licences, such as matchit (MIT and BSD-3-Clause), zlib-rs (Zlib) and libloading (ISC). The direct list is in [Cargo.toml](Cargo.toml), and every library with its exact version is in [Cargo.lock](Cargo.lock).
+
+**[FFmpeg](https://ffmpeg.org)** is optional and isn't included. If you install it, LAN Share runs it as a separate program. It has [its own licence](https://ffmpeg.org/legal.html): LGPL 2.1 or later, or GPL 2 or later when built with certain optional parts.
+
+The web page loads no third-party scripts, fonts or icon sets. Its gear icon closely follows the one in [Feather](https://github.com/feathericons/feather) (MIT).
+
+---
+
+<div align="center">
+
+© BreysonLabs · [breysonlabs.in](https://breysonlabs.in)
+
+</div>
