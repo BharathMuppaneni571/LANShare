@@ -190,15 +190,20 @@ impl Drop for Open {
     }
 }
 
-/// The same body, counted, and cut off when the job is stopped.
+/// A phone that left the Wi-Fi in the middle of an upload doesn't say goodbye.
+const SILENT: Duration = Duration::from_secs(60);
+
+/// The same body, counted, and cut off when the job is stopped or an upload falls silent.
 pub fn counted(s: &St, job: Arc<Job>, body: Body) -> Body {
     let open = Open(s.clone(), job);
     let ticks = futures_util::stream::unfold((body.into_data_stream(), open), |(mut stream, open)| async move {
         // also looks up while a paused player takes nothing
+        let asked = Instant::now();
         let next: Option<Result<Bytes, std::io::Error>> = loop {
             if open.1.stop.load(Ordering::Relaxed) { break Some(Err(std::io::Error::other("stopped"))) }
             match tokio::time::timeout(Duration::from_millis(500), stream.next()).await {
                 Ok(c) => break c.map(|c| c.map_err(std::io::Error::other)),
+                Err(_) if open.1.what == What::Uploading && asked.elapsed() > SILENT => break Some(Err(std::io::ErrorKind::TimedOut.into())),
                 Err(_) => continue,
             }
         };

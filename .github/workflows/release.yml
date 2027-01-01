@@ -11,6 +11,10 @@ on:
 permissions:
   contents: read
 
+concurrency: # a newer push makes the build before it pointless; a release is always finished
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
 jobs:
   build:
     strategy:
