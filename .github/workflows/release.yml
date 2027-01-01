@@ -1,10 +1,10 @@
-# Every push to main is tested and built on all three systems.
+# Every push to main or native-window is tested and built on all three systems.
 # Pushing a tag like v0.1.0 also publishes the builds as a GitHub Release.
 name: Build and release
 
 on:
   push:
-    branches: [main]
+    branches: [main, native-window]
     tags: ["v*"]
   pull_request:
 
@@ -18,7 +18,8 @@ jobs:
       matrix:
         include:
           - { os: windows-latest, target: x86_64-pc-windows-msvc, name: windows-x64, rustflags: "-C target-feature=+crt-static" } # no Visual C++ runtime needed
-          - { os: ubuntu-latest, target: x86_64-unknown-linux-musl, name: linux-x64 } # static: runs on any distro
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-musl, name: linux-x64 } # static: runs on any distro, without a window
+          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, name: linux-x64-deb } # with a window; 22.04 so that older systems can run it
           - { os: macos-latest, target: aarch64-apple-darwin, name: macos-apple-silicon }
           - { os: macos-latest, target: x86_64-apple-darwin, name: macos-intel }
     runs-on: ${{ matrix.os }}

@@ -13,26 +13,26 @@ pub async fn run(s: crate::St, name: String) {
         return;
     };
     let _ = sock.set_broadcast(true);
-    let hello = serde_json::json!({ "lanshare": 1, "name": name, "url": s.url }).to_string();
-    // Windows doesn't always route 255.255.255.255 the way we want; the subnet broadcast
-    // (shortcut: assumes a /24 network, as home routers use) reaches the LAN reliably.
-    let subnet = match crate::lan_ip() {
-        Some(std::net::IpAddr::V4(ip)) => { let [a, b, c, _] = ip.octets(); format!("{a}.{b}.{c}.255") }
-        _ => "255.255.255.255".into(),
-    };
     let mut tick = tokio::time::interval(Duration::from_secs(5));
     let mut buf = [0u8; 1024];
     loop {
         tokio::select! {
-            _ = tick.tick() => {
+            _ = tick.tick() => { // the address is read each time: a laptop changes networks
+                let hello = serde_json::json!({ "lanshare": 1, "name": name, "url": s.url() }).to_string();
+                // Windows doesn't always route 255.255.255.255 the way we want; the subnet broadcast
+                // (shortcut: assumes a /24 network, as home routers use) reaches the LAN reliably.
+                let subnet = match crate::lan_ip() {
+                    Some(std::net::IpAddr::V4(ip)) => { let [a, b, c, _] = ip.octets(); format!("{a}.{b}.{c}.255") }
+                    _ => "255.255.255.255".into(),
+                };
                 for to in [subnet.as_str(), "255.255.255.255"] {
                     let _ = sock.send_to(hello.as_bytes(), (to, PORT)).await;
                 }
             }
             Ok((n, from)) = sock.recv_from(&mut buf) => {
                 if let Some((url, name)) = parse_hello(&buf[..n], from) {
-                    if url != s.url {
-                        s.servers.lock().unwrap().insert(url, (name, Instant::now()));
+                    if url != s.url() && s.servers.lock().unwrap().insert(url, (name, Instant::now())).is_none() {
+                        s.changed();
                     }
                 }
             }
@@ -52,11 +52,17 @@ fn parse_hello(data: &[u8], from: std::net::SocketAddr) -> Option<(String, Strin
     (v["lanshare"] == 1).then(|| (format!("http://{}:{port}", from.ip()), v["name"].as_str().unwrap_or("LAN Share").chars().take(60).collect()))
 }
 
-/// Servers heard from in the last 20 seconds.
-pub fn list(seen: &Seen) -> Vec<serde_json::Value> {
+/// Servers heard from in the last 20 seconds, as (url, name).
+pub fn recent(seen: &Seen) -> Vec<(String, String)> {
     let mut seen = seen.lock().unwrap();
     seen.retain(|_, (_, at)| at.elapsed() < Duration::from_secs(20));
-    seen.iter().map(|(url, (name, _))| serde_json::json!({ "url": url, "name": name })).collect()
+    let mut list: Vec<_> = seen.iter().map(|(url, (name, _))| (url.clone(), name.clone())).collect();
+    list.sort(); // a map's order changes from run to run
+    list
+}
+
+pub fn list(seen: &Seen) -> Vec<serde_json::Value> {
+    recent(seen).into_iter().map(|(url, name)| serde_json::json!({ "url": url, "name": name })).collect()
 }
 
 #[cfg(test)]

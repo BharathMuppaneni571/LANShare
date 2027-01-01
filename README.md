@@ -5,7 +5,7 @@
 # LAN Share
 
 **Share folders with every phone, tablet and computer on your home network.**
-Run one small program on one computer; everything else just needs a web browser. No accounts, no cloud, nothing to install on your phone.
+Run one small app on one computer; everything else just needs a web browser. No accounts, no cloud, nothing to install on your phone.
 
 [![Latest release](https://img.shields.io/github/v/release/BharathMuppaneni571/LANShare?label=release&sort=semver&display_name=tag&cacheSeconds=300)](https://github.com/BharathMuppaneni571/LANShare/releases/latest)
 [![Build](https://img.shields.io/github/actions/workflow/status/BharathMuppaneni571/LANShare/release.yml?branch=main&label=build)](https://github.com/BharathMuppaneni571/LANShare/actions)
@@ -26,8 +26,8 @@ Every file is on the [latest release page](https://github.com/BharathMuppaneni57
 | Platform | File | Notes |
 | --- | --- | --- |
 | **Windows** 10/11 (x64) | `lanshare-windows-x64.exe` | Portable single file, nothing to install |
-| **Debian, Ubuntu, Mint** (x64) | `lanshare-linux-x64.deb` | Adds LAN Share to the applications menu |
-| **Any other Linux** (x64) | [lanshare-linux-x64.tar.gz](https://github.com/BharathMuppaneni571/LANShare/releases/latest/download/lanshare-linux-x64.tar.gz) | One static program that runs on any distribution |
+| **Linux with a desktop** (x64): Ubuntu 22.04, Debian 12, Mint 21 or later | `lanshare-linux-x64.deb` | The app, in the applications menu |
+| **Any other Linux** (x64) | [lanshare-linux-x64.tar.gz](https://github.com/BharathMuppaneni571/LANShare/releases/latest/download/lanshare-linux-x64.tar.gz) | One static program that runs on any distribution, without the app window |
 | **macOS**, Apple silicon (M1 or later) | `lanshare-macos-apple-silicon.pkg` or [.tar.gz](https://github.com/BharathMuppaneni571/LANShare/releases/latest/download/lanshare-macos-apple-silicon.tar.gz) | The `.tar.gz` has no installer |
 | **macOS**, Intel | `lanshare-macos-intel.pkg` or [.tar.gz](https://github.com/BharathMuppaneni571/LANShare/releases/latest/download/lanshare-macos-intel.tar.gz) | The `.tar.gz` has no installer |
 
@@ -36,6 +36,12 @@ Every file is on the [latest release page](https://github.com/BharathMuppaneni57
 > **Version 0.1.0** has the Windows program as `lanshare-windows-x64.zip`, and no `.deb` or `.pkg`. Unzip it and run `lanshare.exe`. The `.exe`, `.deb` and `.pkg` files come with releases after 0.1.0.
 
 ## Features
+
+**An app on your computer**
+- LAN Share opens in its own window: shared folders, files, clipboard, settings and the QR code for phones
+- Drop files on a nearby device to send them, or on a folder to add them
+- Keeps sharing from the tray (the menu bar on a Mac) when you close the window, if you like
+- Light and dark, following your system or your own choice
 
 **Browse and download**
 - Share any number of folders; sort, filter, and switch between list and grid views
@@ -63,10 +69,11 @@ Every file is on the [latest release page](https://github.com/BharathMuppaneni57
 | | Windows | Linux | macOS |
 | --- | :-: | :-: | :-: |
 | Everything listed above | ✅ | ✅ | ✅ |
-| "Add folder…" opens a folder picker | ✅ | needs `zenity` | ✅ |
-| Tray icon | ✅ | – | – |
+| App window | ✅ | `.deb` only | ✅ |
+| Dropping files on a device to send them | ✅ | asks for the device after the drop | ✅ |
+| Tray or menu bar icon | ✅ | where the desktop shows tray icons | ✅ |
 
-Without `zenity`, type the folder's path in Settings instead.
+Without the app window, or with `--no-window`, LAN Share runs in the terminal and you manage it in a browser on the same computer, at `http://localhost:8080`. On Linux, **Add folder…** there needs `zenity`; without it, type the folder's path.
 
 ## Getting started
 
@@ -74,7 +81,7 @@ Without `zenity`, type the folder's path in Settings instead.
 
 **Windows:** there is nothing to install: put the `.exe` where you want to keep it and run it. It isn't code-signed, so SmartScreen may warn you: choose **More info → Run anyway**. When the firewall asks, allow access on **private networks**, or other devices won't be able to connect.
 
-**Debian, Ubuntu, Mint:** install the package, then start **LAN Share** from the applications menu or run `lanshare` in a terminal. To remove it, run `sudo apt remove lanshare`.
+**Debian, Ubuntu, Mint:** install the package, then start **LAN Share** from the applications menu. To remove it, run `sudo apt remove lanshare`.
 
 ```sh
 sudo apt install ./lanshare-linux-x64.deb
@@ -87,7 +94,7 @@ tar -xzf lanshare-linux-x64.tar.gz
 ./lanshare ~/Videos
 ```
 
-**macOS:** the installer isn't signed or notarised by Apple, so macOS blocks it the first time. Try to open it once, then go to **System Settings → Privacy & Security** and choose **Open Anyway**. Afterwards, run `lanshare` in Terminal. To remove it, run `sudo rm -r /usr/local/bin/lanshare /usr/local/share/doc/lanshare`.
+**macOS:** the installer isn't signed or notarised by Apple, so macOS blocks it the first time. Try to open it once, then go to **System Settings → Privacy & Security** and choose **Open Anyway**. Afterwards, open **LAN Share** from Applications. To remove it, run `sudo rm -r "/Applications/LAN Share.app" /usr/local/bin/lanshare /usr/local/share/doc/lanshare`.
 
 With the `.tar.gz` instead, remove macOS's download flag before the first run (on an Intel Mac, use the `macos-intel` file):
 
@@ -107,22 +114,36 @@ xattr -d com.apple.quarantine lanshare
 
 ### First run
 
-1. Start LAN Share with the folders you want to share:
+1. Open LAN Share and choose **Add folder**, or drop folders on the window.
+2. Scan the QR code on **Home** with your phone, or type the address below it into any browser on your network, such as `http://192.168.0.10:8080`.
 
-   ```sh
-   .\lanshare-windows-x64.exe "D:\Movies" "D:\Photos"   # Windows
-   lanshare ~/Movies ~/Pictures                         # Linux, macOS
-   ```
+The folders are remembered. When you close the window, LAN Share keeps sharing and its icon stays next to the clock (in the menu bar on a Mac). To stop it, choose **Quit** in the icon's menu or **Settings → Quit LAN Share**. You can also have it quit when the window closes.
 
-2. Scan the QR code in the terminal with your phone, or open the address printed below it, such as `http://192.168.0.10:8080`.
+You can start it from a terminal too, with the folders to share:
 
-The folders are remembered, so next time you can start it without any. You can also start it with no folders and add them in the browser: open `http://localhost:8080` on the same computer, then **Settings → Add folder…**.
-
-To stop it, press `Ctrl+C`, or choose **Settings → Quit LAN Share** on the computer (on Windows also **Quit** in the tray icon's menu).
+```sh
+.\lanshare-windows-x64.exe "D:\Movies" "D:\Photos"   # Windows
+lanshare ~/Movies ~/Pictures                         # Linux, macOS
+```
 
 ## How to use it
 
-### Find your way around
+### The app window
+
+| Screen | What it does |
+| --- | --- |
+| **Home** | Nearby devices, your shared folders, the QR code, and files you received |
+| **Files** | Everything shared on the network: search, sort, view photos, play videos, send, delete |
+| **Clipboard** | Notes and links that every connected device can see |
+| **Settings** | What other devices may do, PIN, startup and appearance |
+
+- **Send to a phone:** click the phone on Home and pick the files, or drop them on it. LAN Share must be open in the phone's browser, which asks before it accepts.
+- **Videos:** **Play** uses this computer's own video player. **Play in browser** opens the web page, which converts other formats with FFmpeg, shows subtitles and remembers where you stopped.
+- **Keys in Files:** arrows, `Enter` to open, `Backspace` to go up, `Delete`, and `Ctrl+F` (`Cmd+F` on a Mac) to search.
+
+The rest of this section is about the web page that phones and other computers use.
+
+### Find your way around on the web page
 
 The home page shows the nearby devices, the videos you can continue watching, everything shared on the network, and other computers running LAN Share. The buttons at the top are:
 
@@ -180,7 +201,7 @@ Deleting is always possible on the computer itself, and off by default for other
 
 ### Settings
 
-Settings can only be changed on the computer running LAN Share.
+Settings can only be changed on the computer running LAN Share, in the app window or on its web page.
 
 | Setting | Default |
 | --- | --- |
@@ -190,6 +211,8 @@ Settings can only be changed on the computer running LAN Share.
 | Let other devices delete | Off |
 | PIN lock (4 to 12 digits) | Off |
 | Start LAN Share with this computer | Off |
+| When you close the window (app only) | Keep sharing |
+| Appearance (app only) | Same as the system |
 
 If you later move the program, turn **Start LAN Share with this computer** off and on again.
 
@@ -211,7 +234,8 @@ lanshare [options] [folder ...]
 | `--pin <digits>` | Require a PIN on other devices; `--pin ""` removes it |
 | `--ftp <url>` | Add an FTP folder, such as `ftp://192.168.0.1/usb`. Anonymous login only. |
 | `--forget` | Forget the remembered folders and FTP servers |
-| `--tray` | For starting at login: waits for the network first. On Windows it also hides the terminal window, leaving the tray icon. |
+| `--tray` | For starting at login: waits for the network first and doesn't show the window |
+| `--no-window` | No app window, only the web page. Also used when there is no screen. |
 | `--help`, `--version` | Show the options or the version |
 
 The port, uploads, PIN, FTP servers and folders are remembered for the next run.
@@ -222,9 +246,10 @@ The port, uploads, PIN, FTP servers and folders are remembered for the next run.
 | --- | --- |
 | **Language** | Rust (2024 edition), async on Tokio |
 | **Web server** | axum, built into the program |
+| **App window** | egui and eframe, drawn with OpenGL. Not in the static Linux program. |
 | **Web interface** | One HTML page with plain JavaScript and CSS, built into the program. No framework, and nothing loaded from other sites. |
 | **Package** | A single executable. FFmpeg is optional and separate. |
-| **Release builds** | Windows x64, Linux x64 (static, musl), macOS Apple silicon and Intel |
+| **Release builds** | Windows x64, Linux x64 (static with musl, and a `.deb` with the window), macOS Apple silicon and Intel |
 | **Web port** | TCP 8080, on all IPv4 network interfaces. Change it with `--port`. |
 | **Discovery port** | UDP 45454. Each computer announces itself every 5 seconds and drops off the list after 20 seconds of silence. |
 | **Protocols** | HTTP with byte ranges for seeking, WebSocket for live devices and browser shares, anonymous FTP for router storage |
@@ -286,7 +311,7 @@ LAN Share is meant for a network you trust, such as your home Wi-Fi.
 
 **Another device can't open the address.** Check that both are on the same network, not guest Wi-Fi, which usually isolates devices. Allow LAN Share through the computer's firewall. A VPN on either device can also get in the way.
 
-**"Can't use port 8080".** LAN Share is probably already running (look in the tray on Windows), or another program uses the port. Try `--port 9000`.
+**"Can't use port 8080".** Another program uses the port. Choose **Use a free port** in the window, or start with `--port 9000`.
 
 **Videos don't play, or there are no thumbnails.** Install FFmpeg and restart LAN Share. Settings shows whether it was found.
 
@@ -309,11 +334,11 @@ The program is `target/release/lanshare` (`lanshare.exe` on Windows). Run the te
 | File | Contents |
 |---|---|
 | `src/main.rs` | Web server, file access, uploads, FTP, device-to-device transfers |
+| `src/window/` | The app window: one file per screen, plus its design (`theme.rs`, `icons.rs`), work off the screen (`backend.rs`) and the tray icon |
 | `src/index.html` | The whole web interface |
 | `src/config.rs` | Saved settings, folder picker, start with the computer |
 | `src/media.rs` | FFmpeg thumbnails and video conversion |
 | `src/discover.rs` | Finding other LAN Share computers |
-| `src/tray.rs` | Windows tray icon |
 
 ### Publishing a release
 
@@ -349,13 +374,19 @@ LAN Share is built on great open-source work. These libraries are used directly,
 | [trash](https://github.com/Byron/trash-rs) | Recycle Bin and Trash | MIT |
 | [qrcode](https://github.com/kennytm/qrcode-rust) | QR codes | MIT or Apache-2.0 |
 | [mime_guess](https://github.com/abonander/mime_guess) | Recognising file types | MIT |
-| [tray-icon](https://github.com/tauri-apps/tray-icon) | Tray icon (Windows only) | MIT or Apache-2.0 |
+| [egui and eframe](https://github.com/emilk/egui) | App window | MIT or Apache-2.0 |
+| [image](https://github.com/image-rs/image) | Pictures in the app window | MIT or Apache-2.0 |
+| [rfd](https://github.com/PolyMeilex/rfd) | File and folder dialogs | MIT |
+| [tray-icon](https://github.com/tauri-apps/tray-icon) | Tray and menu bar icon | MIT or Apache-2.0 |
 | [windows-sys](https://github.com/microsoft/windows-rs) | Windows system calls (Windows only) | MIT or Apache-2.0 |
+| [objc2](https://github.com/madsmtm/objc2) | macOS system calls (macOS only) | MIT |
 
 These libraries bring in others of their own. Most are also MIT or Apache-2.0; a few use similar licences, such as matchit (MIT and BSD-3-Clause), zlib-rs (Zlib) and libloading (ISC). The direct list is in [Cargo.toml](Cargo.toml), and every library with its exact version is in [Cargo.lock](Cargo.lock).
 
 Downloads after version 0.1.0 come with the full licence texts: `THIRD-PARTY-LICENSES.txt` inside the Linux and macOS files, and `lanshare-windows-x64-licenses.txt` beside the Windows program.
 
 **[FFmpeg](https://ffmpeg.org)** is optional and isn't included. If you install it, LAN Share runs it as a separate program. It has [its own licence](https://ffmpeg.org/legal.html): LGPL 2.1 or later, or GPL 2 or later when built with certain optional parts.
+
+The app window uses the [Inter](https://github.com/rsms/inter) typeface on macOS and Linux ([SIL Open Font License 1.1](assets/fonts/Inter-LICENSE.txt)). On Windows it uses the system's own Segoe UI.
 
 The web page loads no third-party scripts, fonts or icon sets. Its gear icon closely follows the one in [Feather](https://github.com/feathericons/feather) (MIT).

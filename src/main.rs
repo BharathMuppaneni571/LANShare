@@ -1,12 +1,15 @@
 //! lanshare: share folders with every device on your local network.
 //! Folders given on the command line are served from disk. Browsers can also share
 //! folders; their files are relayed through this server while their tab stays open.
+//! The computer itself gets an app window (src/window), except in the static Linux build.
+
+#![cfg_attr(windows, windows_subsystem = "windows")] // no console window behind the app
 
 mod config;
 mod discover;
 mod media;
-#[cfg(windows)]
-mod tray;
+#[cfg(not(target_env = "musl"))]
+mod window;
 
 use axum::{
     body::{Body, Bytes},
@@ -29,7 +32,7 @@ use std::{
     path::{Component, Path as FsPath, PathBuf},
     sync::{
         atomic::{AtomicU64, Ordering},
-        Arc, Mutex, RwLock,
+        Arc, Mutex, OnceLock, RwLock,
     },
     time::Duration,
 };
@@ -75,12 +78,24 @@ struct DiskShare {
     path: PathBuf,
 }
 
+/// A file another device sent to this computer.
+#[derive(Clone)]
+#[cfg_attr(target_env = "musl", allow(dead_code))] // only the window shows them
+struct Received {
+    path: PathBuf,
+    from: String, // "" if it came before LAN Share was started
+    at: u64,      // unix seconds
+}
+const MAX_RECEIVED: usize = 20;
+
+type Hook = OnceLock<Box<dyn Fn() + Send + Sync>>;
+
 #[derive(Default)]
 struct AppState {
     disk: RwLock<Vec<DiskShare>>,
-    ftp: Vec<FtpShare>,
+    ftp: RwLock<Vec<Arc<FtpShare>>>,
     cfg: Mutex<config::Config>,
-    url: String, // what other devices open, e.g. http://192.168.0.103:8080
+    url: RwLock<String>, // what other devices open, e.g. http://192.168.0.103:8080
     port: u16,
     servers: discover::Seen,
     login_fails: Mutex<HashMap<IpAddr, (u32, std::time::Instant)>>,
@@ -89,13 +104,40 @@ struct AppState {
     texts: Mutex<std::collections::VecDeque<Text>>,
     devices: Mutex<BTreeMap<u64, Device>>,
     transfers: Mutex<HashMap<u64, Transfer>>,
+    received: Mutex<std::collections::VecDeque<Received>>, // newest first
     next_id: AtomicU64,
+    window: AtomicU64, // the app window's device id, 0 without one; other devices see "this computer" instead
+    on_change: Hook,   // tells the app window to redraw
+    on_show: Hook,     // brings the app window to the front
 }
 type St = Arc<AppState>;
 
 impl AppState {
+    fn new(cfg: config::Config) -> Self {
+        let url = lan_url(lan_ip(), cfg.port);
+        Self { url: RwLock::new(url), port: cfg.port, cfg: Mutex::new(cfg), next_id: AtomicU64::new(1), ..Default::default() }
+    }
+
+    fn url(&self) -> String {
+        self.url.read().unwrap().clone()
+    }
+
+    fn changed(&self) {
+        if let Some(f) = self.on_change.get() { f() }
+    }
+
     fn disk(&self, id: u64) -> Option<DiskShare> {
         self.disk.read().unwrap().iter().find(|d| d.id == id).cloned()
+    }
+
+    fn ftp(&self, i: u64) -> Option<Arc<FtpShare>> {
+        self.ftp.read().unwrap().get(i as usize).cloned()
+    }
+
+    fn remove_disk(&self, id: u64) {
+        self.disk.write().unwrap().retain(|d| d.id != id);
+        self.save_folders();
+        self.changed();
     }
 
     fn add_disk(&self, path: PathBuf) -> Result<DiskShare, String> {
@@ -110,6 +152,8 @@ impl AppState {
         let name = p.file_name().map_or(p.display().to_string(), |n| n.to_string_lossy().into_owned());
         let d = DiskShare { id: self.next_id.fetch_add(1, Ordering::Relaxed), name, path: p };
         disk.push(d.clone());
+        drop(disk);
+        self.changed();
         Ok(d)
     }
 
@@ -158,6 +202,10 @@ fn computer_name() -> String {
     }).clone()
 }
 
+fn lan_url(ip: Option<IpAddr>, port: u16) -> String {
+    format!("http://{}:{port}", ip.map_or("<this-pc-ip>".into(), |i| i.to_string()))
+}
+
 /// A note on the shared clipboard. Kept in memory only: gone when the server stops.
 #[derive(Serialize, Clone)]
 struct Text {
@@ -190,6 +238,10 @@ fn unix(t: std::io::Result<std::time::SystemTime>) -> u64 {
     t.ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs())
 }
 
+fn now() -> u64 {
+    unix(Ok(std::time::SystemTime::now()))
+}
+
 const USAGE: &str = "Usage: lanshare [options] [folder ...]
 
 Folders given here replace the remembered ones. With none, last time's folders are shared.
@@ -199,13 +251,17 @@ Folders given here replace the remembered ones. With none, last time's folders a
   --pin <digits>          ask other devices for a PIN (--pin \"\" removes it)
   --ftp <url>             add an FTP folder, e.g. ftp://192.168.0.1/usb
   --forget                forget the remembered folders and FTP servers
-  --tray                  run in the background (on Windows: in the tray)
+  --tray                  run in the background, without showing the window
+  --no-window             no app window, only the web page (also used when there is no screen)
   --help, --version";
 
 fn main() {
+    #[cfg(windows)] // started from a terminal: print there. From Explorer there is none, and this does nothing
+    unsafe { windows_sys::Win32::System::Console::AttachConsole(windows_sys::Win32::System::Console::ATTACH_PARENT_PROCESS) };
+
     let mut cfg = config::load();
     let mut folders = vec![];
-    let mut background = false;
+    let (mut background, mut windowed) = (false, true);
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -225,6 +281,7 @@ fn main() {
                 cfg.ftp.clear();
             }
             "--tray" => background = true,
+            "--no-window" => windowed = false,
             "--help" | "-h" => return println!("{USAGE}"),
             "--version" | "-V" => return println!("lanshare {}", env!("CARGO_PKG_VERSION")),
             // a mistyped option must not be taken for a folder: that would replace the remembered ones
@@ -235,64 +292,91 @@ fn main() {
             _ => folders.push(PathBuf::from(&a)),
         }
     }
+    if already_running(cfg.port, !background) {
+        return println!("LAN Share is already running on port {}.", cfg.port);
+    }
     // folders on the command line replace the remembered ones; with none, last time's folders are used
     if !folders.is_empty() {
         cfg.folders = folders;
     }
     config::save(&cfg);
 
-    if background {
-        // started at login, often before Wi-Fi is up: without an address the QR code would stay useless
-        for _ in 0..30 {
-            if lan_ip().is_some() { break }
-            std::thread::sleep(Duration::from_secs(1));
-        }
-    }
     let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
-    #[cfg(windows)]
-    {
-        let ip = lan_ip().map_or("localhost".into(), |i| i.to_string());
-        let (lan_url, local_url) = (format!("http://{ip}:{}", cfg.port), format!("http://localhost:{}", cfg.port));
-        if background {
-            unsafe { windows_sys::Win32::System::Console::FreeConsole() }; // started with Windows: no terminal window
+    let state = Arc::new(AppState::new(cfg));
+    #[cfg(not(target_env = "musl"))]
+    if windowed && window::has_screen() {
+        // a Linux desktop without the libraries for a window makes the toolkit panic
+        let run = std::panic::AssertUnwindSafe(|| window::run(state.clone(), rt.handle().clone(), background));
+        match std::panic::catch_unwind(run) {
+            Ok(Ok(())) => return,
+            Ok(Err(e)) => eprintln!("No app window ({e}). LAN Share goes on without it."),
+            Err(_) => eprintln!("No app window. LAN Share goes on without it."),
         }
-        std::thread::spawn(move || {
-            if let Err(e) = rt.block_on(serve(cfg)) {
-                eprintln!("{e}");
-                std::process::exit(1);
-            }
-        });
-        tray::run(lan_url, local_url);
+        rt.block_on(std::future::pending::<()>()); // the server already runs on the runtime's threads
     }
-    #[cfg(not(windows))]
-    if let Err(e) = rt.block_on(serve(cfg)) {
+    let _ = windowed;
+    if let Err(e) = rt.block_on(serve(state)) {
         eprintln!("{e}");
         std::process::exit(1);
     }
 }
 
-async fn serve(cfg: config::Config) -> Result<(), String> {
-    let mut ftp: Vec<FtpShare> = cfg.ftp.iter().filter_map(|u| parse_ftp_url(u)).collect();
-    // shortcut: assumes the router is x.x.x.1; use --ftp for anything else
-    if let Some(IpAddr::V4(me)) = lan_ip() {
-        let [a, b, c, _] = me.octets();
-        let router = format!("{a}.{b}.{c}.1");
-        if ftp.iter().all(|f| !f.addr.starts_with(&format!("{router}:"))) && ftp_connect(&format!("{router}:21"), 1).await.is_some() {
-            ftp.push(FtpShare::new(format!("Router storage ({router})"), format!("{router}:21"), "/".into()));
+/// A second start only brings the window that is already there to the front.
+fn already_running(port: u16, show: bool) -> bool {
+    use std::io::{Read, Write};
+    let Ok(mut s) = std::net::TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_millis(500)) else { return false };
+    let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
+    let ask = format!("POST /api/window HTTP/1.1\r\nHost: localhost\r\nX-LAN-Share: {}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", if show { "show" } else { "ping" });
+    let mut answer = [0u8; 12];
+    s.write_all(ask.as_bytes()).is_ok() && s.read_exact(&mut answer).is_ok() && answer.ends_with(b"204")
+}
+
+/// Asked by a second start on this computer. The header keeps web pages out: a browser won't send it across sites.
+async fn show_window(State(s): State<St>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap) -> StatusCode {
+    let Some(ask) = headers.get("x-lan-share").filter(|_| addr.ip().is_loopback()) else { return StatusCode::FORBIDDEN };
+    if let Some(show) = s.on_show.get().filter(|_| ask == "show") { show() }
+    StatusCode::NO_CONTENT
+}
+
+/// Keeps the address right when the computer joins another network, and finds a drive plugged into the router.
+async fn watch_network(s: St) {
+    let mut known = None;
+    loop {
+        let ip = lan_ip();
+        if ip.is_some() && ip != known {
+            known = ip;
+            *s.url.write().unwrap() = lan_url(ip, s.port);
+            s.changed();
+            // shortcut: assumes the router is x.x.x.1; use --ftp for anything else
+            if let Some(IpAddr::V4(me)) = ip {
+                let [a, b, c, _] = me.octets();
+                let router = format!("{a}.{b}.{c}.1");
+                let new = s.ftp.read().unwrap().iter().all(|f| !f.addr.starts_with(&format!("{router}:")));
+                if new && ftp_connect(&format!("{router}:21"), 1).await.is_some() {
+                    println!("Sharing Router storage  (ftp://{router}/)");
+                    s.ftp.write().unwrap().push(Arc::new(FtpShare::new(format!("Router storage ({router})"), format!("{router}:21"), "/".into())));
+                    s.changed();
+                }
+            }
         }
+        tokio::time::sleep(Duration::from_secs(5)).await;
     }
-    let ip = lan_ip().map_or("<this-pc-ip>".into(), |i| i.to_string());
+}
+
+async fn serve(state: St) -> Result<(), String> {
+    let cfg = state.cfg.lock().unwrap().clone();
     let port = cfg.port;
-    let url = format!("http://{ip}:{port}");
-    let state = Arc::new(AppState { ftp, url: url.clone(), port, cfg: Mutex::new(cfg.clone()), next_id: AtomicU64::new(1), ..Default::default() });
+    let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await
+        .map_err(|e| format!("Can't use port {port} ({e}). Is LAN Share already running? Or start with --port 9000"))?;
     for f in &cfg.folders {
         match state.add_disk(f.clone()) {
             Ok(d) => println!("Sharing {}  ({})", d.name, f.display()),
             Err(e) => eprintln!("Skipping {}: {e}", f.display()),
         }
     }
-    for f in &state.ftp {
+    for f in cfg.ftp.iter().filter_map(|u| parse_ftp_url(u)) {
         println!("Sharing {}  (ftp://{}{})", f.name, f.addr, f.root);
+        state.ftp.write().unwrap().push(Arc::new(f));
     }
     if cfg.upload {
         println!("Uploads ON: devices on this network can add files (existing files are never overwritten)");
@@ -305,14 +389,27 @@ async fn serve(cfg: config::Config) -> Result<(), String> {
     }
     println!("Settings are saved in {}", config::dir().display());
     tokio::spawn(discover::run(state.clone(), computer_name()));
+    tokio::spawn(watch_network(state.clone()));
 
-    let app = Router::new()
+    let url = state.url();
+    if let Ok(code) = qrcode::QrCode::new(&url) {
+        use qrcode::render::unicode::Dense1x2;
+        // light-on-dark so it scans from a dark terminal
+        println!("\n{}", code.render::<Dense1x2>().dark_color(Dense1x2::Light).light_color(Dense1x2::Dark).quiet_zone(true).build());
+    }
+    println!("Scan the code, or open  {url}  on any device in this network (Ctrl+C to stop)");
+    axum::serve(listener, router(state).into_make_service_with_connect_info::<SocketAddr>()).await.map_err(|e| e.to_string())
+}
+
+fn router(state: St) -> Router {
+    Router::new()
         .route("/", get(|| async { Html(include_str!("index.html")) }))
         .route("/manifest.json", get(manifest))
         .route("/icon-192.png", get(|| async { ([(header::CONTENT_TYPE, "image/png")], &include_bytes!("icon-192.png")[..]) }))
         .route("/icon-512.png", get(|| async { ([(header::CONTENT_TYPE, "image/png")], &include_bytes!("icon-512.png")[..]) }))
         .route("/qr.svg", get(qr_svg))
         .route("/api/login", post(login))
+        .route("/api/window", post(show_window))
         .route("/api/settings", get(get_settings).post(set_settings))
         .route("/api/folders", post(add_folder))
         .route("/api/folders/{id}", axum::routing::delete(remove_folder))
@@ -338,17 +435,7 @@ async fn serve(cfg: config::Config) -> Result<(), String> {
         .route("/relay/{id}", post(relay))
         .layer(middleware::from_fn_with_state(state.clone(), pin_gate))
         .layer(middleware::from_fn(lan_only)) // outermost: runs first
-        .with_state(state);
-
-    let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await
-        .map_err(|e| format!("Can't use port {port} ({e}). Is LAN Share already running? Or start with --port 9000"))?;
-    if let Ok(code) = qrcode::QrCode::new(&url) {
-        use qrcode::render::unicode::Dense1x2;
-        // light-on-dark so it scans from a dark terminal
-        println!("\n{}", code.render::<Dense1x2>().dark_color(Dense1x2::Light).light_color(Dense1x2::Dark).quiet_zone(true).build());
-    }
-    println!("Scan the code, or open  {url}  on any device in this network (Ctrl+C to stop)");
-    axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).await.map_err(|e| e.to_string())
+        .with_state(state)
 }
 
 /// Lets phones "Add to Home screen" as a full-screen app.
@@ -368,7 +455,7 @@ async fn manifest() -> Response {
 
 /// The computer running LAN Share is always trusted (settings, no PIN).
 fn is_local(s: &AppState, ip: IpAddr) -> bool {
-    ip.is_loopback() || s.url.contains(&format!("//{ip}:"))
+    ip.is_loopback() || s.url.read().unwrap().contains(&format!("//{ip}:"))
 }
 
 fn has_cookie(h: &HeaderMap, want: &str) -> bool {
@@ -433,7 +520,7 @@ async fn get_settings(State(s): State<St>, ConnectInfo(addr): ConnectInfo<Socket
     Json(v)
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 struct SettingsReq {
     upload: Option<bool>,
     pin: Option<String>,
@@ -450,14 +537,28 @@ async fn set_settings(State(s): State<St>, ConnectInfo(addr): ConnectInfo<Socket
     if !is_local(&s, addr.ip()) {
         return Err((StatusCode::FORBIDDEN, LOCAL_ONLY));
     }
+    let quit = r.quit;
+    change_settings(&s, r).map_err(|e| (if e == BAD_PIN { StatusCode::BAD_REQUEST } else { StatusCode::INTERNAL_SERVER_ERROR }, e))?;
+    if quit {
+        tokio::spawn(async {
+            tokio::time::sleep(Duration::from_millis(300)).await; // let this answer reach the page
+            std::process::exit(0);
+        });
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+const BAD_PIN: &str = "The PIN must be 4 to 12 digits";
+
+fn change_settings(s: &AppState, r: SettingsReq) -> Result<(), &'static str> {
     if let Some(p) = &r.pin {
         if !p.is_empty() && (!(4..=12).contains(&p.len()) || !p.chars().all(|c| c.is_ascii_digit())) {
-            return Err((StatusCode::BAD_REQUEST, "The PIN must be 4 to 12 digits"));
+            return Err(BAD_PIN);
         }
     }
     if let Some(on) = r.autostart {
         if !config::set_autostart(on) {
-            return Err((StatusCode::INTERNAL_SERVER_ERROR, "Couldn't change the startup setting"));
+            return Err("Couldn't change the startup setting");
         }
     }
     let mut c = s.cfg.lock().unwrap();
@@ -466,13 +567,9 @@ async fn set_settings(State(s): State<St>, ConnectInfo(addr): ConnectInfo<Socket
     if let Some(v) = r.inbox { c.inbox = v }
     if let Some(v) = r.delete { c.delete = v }
     config::save(&c);
-    if r.quit {
-        tokio::spawn(async {
-            tokio::time::sleep(Duration::from_millis(300)).await; // let this answer reach the page
-            std::process::exit(0);
-        });
-    }
-    Ok(StatusCode::NO_CONTENT)
+    drop(c);
+    s.changed();
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -504,8 +601,7 @@ async fn remove_folder(State(s): State<St>, ConnectInfo(addr): ConnectInfo<Socke
     if !is_local(&s, addr.ip()) {
         return StatusCode::FORBIDDEN;
     }
-    s.disk.write().unwrap().retain(|d| d.id != id);
-    s.save_folders();
+    s.remove_disk(id);
     StatusCode::NO_CONTENT
 }
 
@@ -525,7 +621,7 @@ fn media_source(s: &AppState, share: &str, path: &str, background: bool) -> Opti
             Some((media::Source::Disk(safe_join(&d.path, path)?), format!("{}|{path}", d.path.display())))
         }
         ('f', i) => {
-            let f = s.ftp.get(i as usize)?;
+            let f = s.ftp(i)?;
             ftp_path(&f.root, path)?;
             Some((media::Source::Url(url()), format!("ftp://{}{}|{path}", f.addr, f.root)))
         }
@@ -603,7 +699,7 @@ async fn stream(State(s): State<St>, Path((share, path)): Path<(String, String)>
 
 /// QR code of the LAN address, for the "Connect a phone" panel.
 async fn qr_svg(State(s): State<St>) -> Response {
-    match qrcode::QrCode::new(&s.url) {
+    match qrcode::QrCode::new(s.url()) {
         Ok(code) => ([(header::CONTENT_TYPE, "image/svg+xml")], code.render::<qrcode::render::svg::Color>().min_dimensions(220, 220).build()).into_response(),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
@@ -617,7 +713,7 @@ struct SinceQ {
 
 async fn texts_since(State(s): State<St>, Query(q): Query<SinceQ>) -> Json<serde_json::Value> {
     let texts: Vec<Text> = s.texts.lock().unwrap().iter().filter(|t| t.id > q.since).cloned().collect();
-    Json(serde_json::json!({ "url": s.url, "texts": texts }))
+    Json(serde_json::json!({ "url": s.url(), "texts": texts }))
 }
 
 #[derive(Deserialize)]
@@ -627,23 +723,33 @@ struct NewText {
 }
 
 async fn add_text(State(s): State<St>, Json(t): Json<NewText>) -> Result<StatusCode, (StatusCode, &'static str)> {
-    let text = t.text.trim();
+    post_text(&s, &t.from, &t.text).map(|()| StatusCode::CREATED).map_err(|e| (StatusCode::BAD_REQUEST, e))
+}
+
+fn post_text(s: &AppState, from: &str, text: &str) -> Result<(), &'static str> {
+    let text = text.trim();
     if text.is_empty() || text.chars().count() > MAX_TEXT_CHARS {
-        return Err((StatusCode::BAD_REQUEST, "text must be 1 to 20000 characters"));
+        return Err("text must be 1 to 20000 characters");
     }
-    let from: String = t.from.trim().chars().take(60).collect();
-    let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let from: String = from.trim().chars().take(60).collect();
     let mut texts = s.texts.lock().unwrap();
-    texts.push_back(Text { id: s.next_id.fetch_add(1, Ordering::Relaxed) + 1, from, text: text.to_string(), at });
+    texts.push_back(Text { id: s.next_id.fetch_add(1, Ordering::Relaxed) + 1, from, text: text.to_string(), at: now() });
     while texts.len() > MAX_TEXTS {
         texts.pop_front();
     }
-    Ok(StatusCode::CREATED)
+    drop(texts);
+    s.changed();
+    Ok(())
 }
 
 async fn clear_texts(State(s): State<St>) -> StatusCode {
-    s.texts.lock().unwrap().clear();
+    forget_texts(&s);
     StatusCode::NO_CONTENT
+}
+
+fn forget_texts(s: &AppState) {
+    s.texts.lock().unwrap().clear();
+    s.changed();
 }
 
 /// Refuse anything that is not from a private / local address.
@@ -679,16 +785,19 @@ fn parse_id(s: &str) -> Result<(char, u64), StatusCode> {
 }
 
 async fn shares(State(s): State<St>, ConnectInfo(addr): ConnectInfo<SocketAddr>) -> Json<Vec<Share>> {
+    Json(all_shares(&s, s.can_delete(addr.ip())))
+}
+
+fn all_shares(s: &AppState, delete: bool) -> Vec<Share> {
     let upload = s.upload();
-    let delete = s.can_delete(addr.ip());
     let mut v: Vec<Share> = s.disk.read().unwrap().iter()
         .map(|d| Share { id: format!("d{}", d.id), name: d.name.clone(), kind: "disk", upload, delete })
         .collect();
-    v.extend(s.ftp.iter().enumerate()
+    v.extend(s.ftp.read().unwrap().iter().enumerate()
         .map(|(i, f)| Share { id: format!("f{i}"), name: f.name.clone(), kind: "ftp", upload, delete }));
     v.extend(s.peers.lock().unwrap().iter()
         .map(|(id, p)| Share { id: format!("p{id}"), name: p.name.clone(), kind: "device", upload: false, delete: false }));
-    Json(v)
+    v
 }
 
 /// "ftp://host[:port][/path]" -> FtpShare
@@ -942,7 +1051,7 @@ async fn upload_file(State(s): State<St>, Path((share, path)): Path<(String, Str
             let saved = save_body(&target, body).await?;
             Ok(saved.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
         }
-        Ok(('f', i)) => ftp_upload(s.ftp.get(i as usize).ok_or((StatusCode::NOT_FOUND, "no such share"))?, &path, body).await,
+        Ok(('f', i)) => ftp_upload(&*s.ftp(i).ok_or((StatusCode::NOT_FOUND, "no such share"))?, &path, body).await,
         _ => Err((StatusCode::FORBIDDEN, "Can't upload to a share from another device")),
     }
 }
@@ -967,7 +1076,7 @@ async fn delete_file(State(s): State<St>, ConnectInfo(addr): ConnectInfo<SocketA
             println!("Moved to Recycle Bin: {path}  (by {})", addr.ip());
         }
         Ok(('f', i)) => {
-            let share = s.ftp.get(i as usize).ok_or((StatusCode::NOT_FOUND, "no such share"))?;
+            let share = s.ftp(i).ok_or((StatusCode::NOT_FOUND, "no such share"))?;
             let full = ftp_path(&share.root, &path).ok_or((StatusCode::BAD_REQUEST, "bad path"))?;
             let (dir, name) = full.rsplit_once('/').filter(|(_, n)| !n.is_empty()).ok_or((StatusCode::BAD_REQUEST, "bad path"))?;
             let _slot = share.listing.acquire().await.map_err(|_| (StatusCode::BAD_GATEWAY, "busy"))?;
@@ -998,6 +1107,12 @@ async fn inbox_upload(State(s): State<St>, Path(name): Path<String>, Query(q): Q
     tokio::fs::create_dir_all(&dir).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "can't create the LAN Share folder in Downloads"))?;
     let saved = save_body(&dir.join(&name), body).await?;
     println!("Received {} from {}", saved.display(), if q.from.is_empty() { "a device" } else { &q.from });
+    {
+        let mut received = s.received.lock().unwrap();
+        received.push_front(Received { path: saved.clone(), from: q.from.chars().take(60).collect(), at: now() });
+        received.truncate(MAX_RECEIVED);
+    }
+    s.changed();
     Ok(saved.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
 }
 
@@ -1096,7 +1211,7 @@ async fn list_entries(s: &AppState, share: &str, path: &str) -> Result<Vec<Entry
             v
         }
         ('p', i) => list_peer(&s.peers.lock().unwrap().get(&i).ok_or(StatusCode::NOT_FOUND)?.files, path),
-        ('f', i) => ftp_list(s.ftp.get(i as usize).ok_or(StatusCode::NOT_FOUND)?, path).await?,
+        ('f', i) => ftp_list(&*s.ftp(i).ok_or(StatusCode::NOT_FOUND)?, path).await?,
         _ => return Err(StatusCode::NOT_FOUND),
     })
 }
@@ -1124,8 +1239,8 @@ async fn file(State(s): State<St>, Path((share, path)): Path<(String, String)>, 
             None => StatusCode::NOT_FOUND.into_response(),
         },
         Ok(('p', i)) => relay_get(&s, i, path).await,
-        Ok(('f', i)) => match s.ftp.get(i as usize) {
-            Some(f) => ftp_file(f, &path, req.headers(), req.uri().query().is_some_and(|q| q.contains("bg=1"))).await,
+        Ok(('f', i)) => match s.ftp(i) {
+            Some(f) => ftp_file(&f, &path, req.headers(), req.uri().query().is_some_and(|q| q.contains("bg=1"))).await,
             None => StatusCode::NOT_FOUND.into_response(),
         },
         _ => StatusCode::NOT_FOUND.into_response(),
@@ -1197,9 +1312,11 @@ async fn peer_session(s: St, name: String, sock: WebSocket) {
     pump(sock, rx, |t| {
         if let Ok(files) = serde_json::from_str::<HashMap<String, u64>>(t) {
             if let Some(p) = s.peers.lock().unwrap().get_mut(&id) { p.files = files }
+            s.changed();
         }
     }).await;
     s.peers.lock().unwrap().remove(&id);
+    s.changed();
 }
 
 /// Forward queued messages to the browser and incoming text to on_text, until the socket dies.
@@ -1260,13 +1377,16 @@ async fn device_session(s: St, q: DeviceQ, sock: WebSocket) {
     let _ = tx.send(serde_json::json!({ "type": "hello", "id": id }).to_string());
     let device = Device { name: q.name.trim().chars().take(60).collect(), kind: q.kind.chars().take(20).collect(), tx };
     s.devices.lock().unwrap().insert(id, device);
+    s.changed();
     pump(sock, rx, |_| {}).await;
     s.devices.lock().unwrap().remove(&id);
     s.transfers.lock().unwrap().retain(|_, t| t.from != id && t.to != id);
+    s.changed();
 }
 
 async fn devices(State(s): State<St>) -> Json<serde_json::Value> {
-    let mut list: Vec<_> = s.devices.lock().unwrap().iter()
+    let window = s.window.load(Ordering::Relaxed);
+    let mut list: Vec<_> = s.devices.lock().unwrap().iter().filter(|(id, _)| **id != window)
         .map(|(id, d)| serde_json::json!({ "id": id, "name": d.name, "kind": d.kind }))
         .collect();
     if s.cfg.lock().unwrap().inbox {
@@ -1416,7 +1536,7 @@ mod tests {
         use axum::http::Request as Req;
         let cfg = config::Config { pin: "4321".into(), ..Default::default() };
         let token = cfg.auth_token();
-        let state = Arc::new(AppState { url: "http://192.168.0.103:8080".into(), cfg: Mutex::new(cfg), ..Default::default() });
+        let state = Arc::new(AppState { url: RwLock::new("http://192.168.0.103:8080".into()), cfg: Mutex::new(cfg), ..Default::default() });
         let app = Router::new()
             .route("/", get(|| async { "page" }))
             .route("/api/shares", get(|| async { "secret" }))
@@ -1444,12 +1564,40 @@ mod tests {
         assert_eq!(call(phone, "/api/shares", Some("ls_auth=forged".into()), None).await.unwrap().status(), StatusCode::UNAUTHORIZED);
     }
 
+    /// Only a second start on the same computer may bring the window up, and other devices don't see the window as a device.
+    #[tokio::test]
+    async fn window_is_private() {
+        let state = Arc::new(AppState::default());
+        let shown = Arc::new(AtomicU64::new(0));
+        let count = shown.clone();
+        let _ = state.on_show.set(Box::new(move || { count.fetch_add(1, Ordering::Relaxed); }));
+        let call = |from: &str, ask: Option<&'static str>| {
+            let headers = ask.map(|a| (header::HeaderName::from_static("x-lan-share"), header::HeaderValue::from_static(a))).into_iter().collect();
+            show_window(State(state.clone()), ConnectInfo(from.parse().unwrap()), headers)
+        };
+        assert_eq!(call("192.168.0.50:5000", Some("show")).await, StatusCode::FORBIDDEN);
+        assert_eq!(call("127.0.0.1:5000", None).await, StatusCode::FORBIDDEN);
+        assert_eq!(call("127.0.0.1:5000", Some("ping")).await, StatusCode::NO_CONTENT);
+        assert_eq!(shown.load(Ordering::Relaxed), 0);
+        assert_eq!(call("127.0.0.1:5000", Some("show")).await, StatusCode::NO_CONTENT);
+        assert_eq!(shown.load(Ordering::Relaxed), 1);
+
+        for (id, name) in [(7, "window"), (8, "phone")] {
+            let (tx, _) = mpsc::unbounded_channel();
+            state.devices.lock().unwrap().insert(id, Device { name: name.into(), kind: "computer".into(), tx });
+        }
+        state.window.store(7, Ordering::Relaxed);
+        let Json(list) = devices(State(state)).await;
+        let names: Vec<_> = list.as_array().unwrap().iter().filter(|d| d["id"] != 0).map(|d| d["name"].as_str().unwrap().to_string()).collect();
+        assert_eq!(names, ["phone"]);
+    }
+
     #[tokio::test]
     async fn delete_rules() {
         let dir = std::env::temp_dir().join(format!("lanshare-del-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("keep.txt"), "x").unwrap();
-        let state = Arc::new(AppState { url: "http://192.168.0.103:8080".into(), next_id: AtomicU64::new(1), ..Default::default() });
+        let state = Arc::new(AppState { url: RwLock::new("http://192.168.0.103:8080".into()), next_id: AtomicU64::new(1), ..Default::default() });
         state.add_disk(dir.clone()).unwrap();
         let app = Router::new().route("/f/{share}/{*path}", axum::routing::delete(delete_file)).with_state(state.clone());
         let call = |from: &str, path: &str| {

@@ -1100,7 +1100,28 @@ async function addFolder(path) {
 $('#setPick').onclick = () => addFolder('');
 $('#setPathForm').onsubmit = e => { e.preventDefault(); if ($('#setPath').value.trim()) addFolder($('#setPath').value.trim()); };
 
-load();
+// ---- "Play in browser" in the app window opens this page at #play=<share id>/<path> ----
+async function playLink() {
+  const [, id, path] = location.hash.match(/^#play=([^/]+)\/(.+)$/) || [];
+  if (!id) return false;
+  history.replaceState({ cur: null }, '', location.pathname); // a reload starts on the home page
+  try {
+    const full = path.split('/').map(decodeURIComponent).join('/');
+    const share = (await getJSON('/api/shares')).find(s => s.id === id);
+    if (!share) throw 0;
+    VIEW.filter = 'all'; // or the file could be hidden
+    cur = { ...share, path: full.split('/').slice(0, -1).join('/') };
+    history.pushState({ cur }, '');
+    await load();
+    const at = viewList.findIndex(it => it.full === full);
+    if (at < 0) throw 0;
+    preview(viewList, at);
+  } catch { toast('That file is no longer available.'); }
+  return true;
+}
+onhashchange = playLink;
+
+playLink().then(found => { if (!found) load(); });
 setInterval(() => { if (!cur) load(); }, 4000); // pick up shares from other devices
 </script>
 </body>

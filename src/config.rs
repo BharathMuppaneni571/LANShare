@@ -16,11 +16,22 @@ pub struct Config {
     pub inbox: bool,      // accept files sent to "this computer"
     pub delete: bool,     // other devices may delete files (the computer itself always may)
     pub secret: u64,      // salts the PIN cookie so it survives restarts but can't be forged
+    pub theme: Theme,     // of the app window
+    pub close_quits: bool, // closing the app window stops sharing too
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    #[default]
+    System,
+    Light,
+    Dark,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Self { folders: vec![], ftp: vec![], upload: false, pin: String::new(), port: 8080, inbox: true, delete: false, secret: crate::new_token() }
+        Self { folders: vec![], ftp: vec![], upload: false, pin: String::new(), port: 8080, inbox: true, delete: false, secret: crate::new_token(), theme: Theme::System, close_quits: false }
     }
 }
 
