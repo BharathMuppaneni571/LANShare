@@ -87,7 +87,7 @@ tar -xzf lanshare-linux-x64.tar.gz
 ./lanshare ~/Videos
 ```
 
-**macOS:** the installer isn't signed or notarised by Apple, so macOS blocks it the first time. Try to open it once, then go to **System Settings → Privacy & Security** and choose **Open Anyway**. Afterwards, run `lanshare` in Terminal. To remove it, run `sudo rm /usr/local/bin/lanshare`.
+**macOS:** the installer isn't signed or notarised by Apple, so macOS blocks it the first time. Try to open it once, then go to **System Settings → Privacy & Security** and choose **Open Anyway**. Afterwards, run `lanshare` in Terminal. To remove it, run `sudo rm -r /usr/local/bin/lanshare /usr/local/share/doc/lanshare`.
 
 With the `.tar.gz` instead, remove macOS's download flag before the first run (on an Intel Mac, use the `macos-intel` file):
 
@@ -353,6 +353,8 @@ LAN Share is built on great open-source work. These libraries are used directly,
 | [windows-sys](https://github.com/microsoft/windows-rs) | Windows system calls (Windows only) | MIT or Apache-2.0 |
 
 These libraries bring in others of their own. Most are also MIT or Apache-2.0; a few use similar licences, such as matchit (MIT and BSD-3-Clause), zlib-rs (Zlib) and libloading (ISC). The direct list is in [Cargo.toml](Cargo.toml), and every library with its exact version is in [Cargo.lock](Cargo.lock).
+
+Downloads after version 0.1.0 come with the full licence texts: `THIRD-PARTY-LICENSES.txt` inside the Linux and macOS files, and `lanshare-windows-x64-licenses.txt` beside the Windows program.
 
 **[FFmpeg](https://ffmpeg.org)** is optional and isn't included. If you install it, LAN Share runs it as a separate program. It has [its own licence](https://ffmpeg.org/legal.html): LGPL 2.1 or later, or GPL 2 or later when built with certain optional parts.
 
