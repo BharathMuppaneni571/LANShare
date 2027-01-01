@@ -35,9 +35,9 @@ impl App {
         let mut y = y + 32.0;
         let on = !cfg.pin.is_empty();
         let note = Rect::from_min_size(pos2(x, y), vec2(w, 62.0));
-        let (bg, fg, title, sub) = if on { (c.ok_soft, c.ok, "PIN is on", "Other devices enter it once. You never do.") }
+        let (bg, fg, title, sub) = if on { (c.ok_soft, c.ok, "PIN is on", "Other devices enter it once.") }
             else if cfg.approve { (c.ok_soft, c.ok, "Only devices you allow", "You can ask for a PIN as well.") }
-            else { (c.warn_bg, c.warn, "No PIN set", "Anyone on your Wi-Fi can open LAN Share.") };
+            else { (c.warn_bg, c.warn, "No PIN set", "Anyone on your Wi-Fi can connect.") };
         theme::rect(&p, note, 12, bg, None);
         theme::text(&p, x + 16.0, y + 26.0, title, BODY, S, fg, w - 32.0);
         theme::text(&p, x + 16.0, y + 45.0, sub, SMALL, R, if fg == c.ok { c.text } else { fg }, w - 32.0);
@@ -75,7 +75,7 @@ impl App {
             }
         }
         y += 50.0 + if self.pin.is_some() && !self.pin_error.is_empty() { 14.0 } else { 0.0 };
-        if row(ui, x, &mut y, w, "Approve new devices", &["A new phone waits until you allow it here"], cfg.approve) {
+        if row(ui, x, &mut y, w, "Approve new devices", "A new phone waits until you allow it here", cfg.approve) {
             self.set(SettingsReq { approve: Some(!cfg.approve), ..Default::default() });
             if !cfg.approve { self.say("On. Devices connected now stay allowed.") }
         }
@@ -87,10 +87,10 @@ impl App {
         }
 
         y = section(&p, x, y, w, "What they can do here");
-        let bin = if cfg!(windows) { "Your files go to the Recycle Bin." } else { "Your files go to the Trash." };
-        if row(ui, x, &mut y, w, "Let them upload", &["Into your shared folders and the router's drive"], cfg.upload) { self.set(SettingsReq { upload: Some(!cfg.upload), ..Default::default() }) }
-        if row(ui, x, &mut y, w, "Accept files sent to this computer", &["Saved in Downloads, in the LAN Share folder"], cfg.inbox) { self.set(SettingsReq { inbox: Some(!cfg.inbox), ..Default::default() }) }
-        if row(ui, x, &mut y, w, "Let them delete", &[bin, "On the router's drive it is permanent."], cfg.delete) { self.set(SettingsReq { delete: Some(!cfg.delete), ..Default::default() }) }
+        let bin = if cfg!(windows) { "Your files go to the Recycle Bin. On the router's drive it is permanent." } else { "Your files go to the Trash. On the router's drive it is permanent." };
+        if row(ui, x, &mut y, w, "Let them upload", "Into your shared folders and the router's drive", cfg.upload) { self.set(SettingsReq { upload: Some(!cfg.upload), ..Default::default() }) }
+        if row(ui, x, &mut y, w, "Accept files sent to this computer", "Saved in Downloads, in the LAN Share folder", cfg.inbox) { self.set(SettingsReq { inbox: Some(!cfg.inbox), ..Default::default() }) }
+        if row(ui, x, &mut y, w, "Let them delete", bin, cfg.delete) { self.set(SettingsReq { delete: Some(!cfg.delete), ..Default::default() }) }
         y
     }
 
@@ -100,7 +100,7 @@ impl App {
         theme::text(&p, x, y + 14.0, "This computer", HEADLINE, S, c.text, w);
         let mut y = y + 32.0;
         let place = if super::MAC { "Runs quietly in the menu bar" } else { "Runs quietly next to the clock" };
-        if row(ui, x, &mut y, w, "Start with the computer", &[place], self.autostart) {
+        if row(ui, x, &mut y, w, "Start with the computer", place, self.autostart) {
             let (on, b) = (!self.autostart, self.b.clone());
             self.autostart = on;
             self.b.rt.spawn_blocking(move || if !config::set_autostart(on) {
@@ -118,13 +118,13 @@ impl App {
         y += 74.0;
 
         y = section(&p, x, y, w, "Videos and TV");
-        if row(ui, x, &mut y, w, "Watch on TV", &["Smart TVs on your Wi-Fi find your videos, music", "and photos. They aren't asked for the PIN."], tv) {
+        if row(ui, x, &mut y, w, "Watch on TV", "Smart TVs on your Wi-Fi find your videos, music and photos. They aren't asked for the PIN.", tv) {
             self.set(SettingsReq { tv: Some(!tv), ..Default::default() });
             if !tv { self.say("On. Look for this computer in your TV's media or source list.") }
         }
         if self.ffmpeg {
             theme::icon(&p, Rect::from_min_size(pos2(x, y + 2.0), vec2(17.0, 17.0)), Icon::Check, c.ok);
-            theme::text(&p, x + 24.0, y + 15.0, "FFmpeg found. Every video plays in the browser.", SMALL, R, c.muted, w - 24.0);
+            theme::text(&p, x + 24.0, y + 15.0, "FFmpeg found. All videos play.", SMALL, R, c.muted, w - 24.0);
             y += 30.0;
         } else {
             let how = if cfg!(windows) { "winget install ffmpeg" } else if cfg!(target_os = "macos") { "brew install ffmpeg" } else { "sudo apt install ffmpeg" };
@@ -141,7 +141,7 @@ impl App {
         }
 
         y = section(&p, x, y, w, concat!("LAN Share ", env!("CARGO_PKG_VERSION")));
-        if row(ui, x, &mut y, w, "Look for new versions", &["Asks GitHub once a day"], updates) { self.keep(|cfg| cfg.updates = !updates) }
+        if row(ui, x, &mut y, w, "Look for new versions", "Asks GitHub once a day", updates) { self.keep(|cfg| cfg.updates = !updates) }
         y = self.version(ui, x, y, w);
         let (quit, at) = theme::button_at(ui, x, y, false, "Quit LAN Share", None, Kind::Plain);
         if quit.clicked() {
@@ -205,13 +205,13 @@ fn section(p: &egui::Painter, x: f32, y: f32, w: f32, title: &str) -> f32 {
 }
 
 /// A setting with a switch. Moves `y` below it; true when it was switched.
-fn row(ui: &Ui, x: f32, y: &mut f32, w: f32, label: &str, hints: &[&str], on: bool) -> bool {
+fn row(ui: &Ui, x: f32, y: &mut f32, w: f32, label: &str, hint: &str, on: bool) -> bool {
     let (c, p) = (c(), ui.painter());
     theme::text(p, x, *y + 15.0, label, BODY, R, c.text, w - 56.0);
-    for (i, h) in hints.iter().enumerate() {
-        theme::text(p, x, *y + 34.0 + i as f32 * 17.0, h, SMALL, R, c.muted, w - 56.0);
-    }
+    let g = theme::layout(p, hint, SMALL, R, c.muted, w - 56.0, 4);
+    let h = g.size().y;
+    p.galley(pos2(x, *y + 22.0), g, c.muted);
     let clicked = theme::toggle(ui, x + w, *y + 3.0, label, on);
-    *y += 38.0 + hints.len() as f32 * 17.0;
+    *y += 39.0 + h;
     clicked
 }

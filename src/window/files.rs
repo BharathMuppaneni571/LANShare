@@ -7,6 +7,7 @@ use eframe::egui::{self, pos2, vec2, Color32, Id, Key, Rect, Sense, Stroke, Stro
 use std::{collections::HashMap, path::Path, time::{Duration, Instant, SystemTime}};
 
 const PANEL: f32 = 264.0;
+const NARROW: f32 = 650.0; // of the page: the search field moves up
 const GAP: f32 = 12.0;
 
 #[derive(Clone, PartialEq)]
@@ -185,7 +186,8 @@ impl App {
         self.keep_fresh(ui, &place);
         let (x, right, top) = (page.left() + PAD, page.right() - PAD, page.top());
         let button = if place.kind == "device" { 0.0 } else { 130.0 };
-        self.crumbs(ui, &place, x, top + 66.0, right - x - button);
+        let search = if right - x < NARROW && place.kind != "ftp" { 200.0 } else { 0.0 }; // see `toolbar`
+        self.crumbs(ui, &place, x, top + 66.0, right - x - button - search);
         if place.kind != "device" && theme::button_at(ui, right, top + 44.0, true, "Add files", Some(Icon::Plus), Kind::Plain).0.clicked() {
             self.pick(frame, Pick::Add(place.id.clone(), place.path.clone()));
         }
@@ -352,7 +354,12 @@ impl App {
 
         // search; on a router's drive it would have to read every folder over the network
         if place.kind == "ftp" { return }
-        let r = Rect::from_min_max(pos2((right - 150.0 - 210.0).max(at + 8.0), y - 2.0), pos2(right - 150.0, y + 32.0));
+        let r = if right - x < NARROW {
+            // no room beside the filters: next to the title instead
+            Rect::from_min_size(pos2(right - if place.kind == "device" { 190.0 } else { 312.0 }, y - 49.0), vec2(190.0, 34.0))
+        } else {
+            Rect::from_min_max(pos2((right - 150.0 - 210.0).max(at + 8.0), y - 2.0), pos2(right - 150.0, y + 32.0))
+        };
         let id = Id::unique("search");
         let focused = ui.memory(|m| m.has_focus(id));
         theme::rect(&p, r, 17, if focused { c.surface } else { c.hover }, focused.then_some(c.accent));
