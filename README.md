@@ -11,8 +11,9 @@ Run one small program on one computer; everything else just needs a web browser.
 [![Build](https://img.shields.io/github/actions/workflow/status/BharathMuppaneni571/LANShare/release.yml?branch=main&label=build)](https://github.com/BharathMuppaneni571/LANShare/actions)
 ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-informational)
 ![Built with Rust](https://img.shields.io/badge/built%20with-Rust-orange)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-[Download](#download) · [Features](#features) · [Getting started](#getting-started) · [How to use it](#how-to-use-it) · [Tech specs](#tech-specs) · [Security](#security) · [Troubleshooting](#troubleshooting) · [Build from source](#build-from-source) · [Credits](#third-party-software-and-licences)
+[Download](#download) · [Features](#features) · [Getting started](#getting-started) · [How to use it](#how-to-use-it) · [Tech specs](#tech-specs) · [Security](#security) · [Troubleshooting](#troubleshooting) · [Build from source](#build-from-source) · [License](#license) · [Credits](#third-party-software-and-licences)
 
 </div>
 
@@ -328,6 +329,10 @@ The program is `target/release/lanshare` (`lanshare.exe` on Windows). Run the te
 
 The workflow builds the downloads for every system (see [package.sh](package.sh)) and publishes them on the Releases page.
 
+## License
+
+[MIT](LICENSE) © BreysonLabs · [breysonlabs.in](https://breysonlabs.in)
+
 ## Third-party software and licences
 
 LAN Share is built on great open-source work. These libraries are used directly, each under its own licence:
@@ -341,7 +346,7 @@ LAN Share is built on great open-source work. These libraries are used directly,
 | [serde](https://github.com/serde-rs/serde) and [serde_json](https://github.com/serde-rs/json) | Settings and messages (JSON) | MIT or Apache-2.0 |
 | [suppaftp](https://github.com/veeso/suppaftp) | FTP storage | MIT or Apache-2.0 |
 | [zip](https://github.com/zip-rs/zip2) | ZIP downloads | MIT |
-| [trash](https://github.com/ArturKovacs/trash) | Recycle Bin and Trash | MIT |
+| [trash](https://github.com/Byron/trash-rs) | Recycle Bin and Trash | MIT |
 | [qrcode](https://github.com/kennytm/qrcode-rust) | QR codes | MIT or Apache-2.0 |
 | [mime_guess](https://github.com/abonander/mime_guess) | Recognising file types | MIT |
 | [tray-icon](https://github.com/tauri-apps/tray-icon) | Tray icon (Windows only) | MIT or Apache-2.0 |
@@ -352,11 +357,3 @@ These libraries bring in others of their own. Most are also MIT or Apache-2.0; a
 **[FFmpeg](https://ffmpeg.org)** is optional and isn't included. If you install it, LAN Share runs it as a separate program. It has [its own licence](https://ffmpeg.org/legal.html): LGPL 2.1 or later, or GPL 2 or later when built with certain optional parts.
 
 The web page loads no third-party scripts, fonts or icon sets. Its gear icon closely follows the one in [Feather](https://github.com/feathericons/feather) (MIT).
-
----
-
-<div align="center">
-
-© BreysonLabs · [breysonlabs.in](https://breysonlabs.in)
-
-</div>
