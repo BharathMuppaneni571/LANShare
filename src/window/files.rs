@@ -69,6 +69,8 @@ pub struct Files {
     pub details: HashMap<String, String>, // "4032 × 3024", "2 h 04 min"
     entries: Vec<Entry>,
     shown: Vec<usize>, // entries after filter and sort
+    movies: bool,      // mostly "Title (Year)" names: posters
+    pictures: bool,    // mostly photos and videos
     status: Status,
     seq: u64, // only the latest listing may be drawn
     query: String,
@@ -131,6 +133,10 @@ impl Files {
             Sort::Newest => e[b].modified.cmp(&e[a].modified).then_with(|| by_name(a, b)),
             Sort::Largest => e[b].size.cmp(&e[a].size).then_with(|| by_name(a, b)),
         }));
+        let of = |f: &dyn Fn(&Entry) -> bool| self.shown.iter().filter(|&&i| f(&e[i])).count();
+        let movies = of(&|e| (e.dir || backend::kind(&e.name) == FileKind::Video) && backend::movie(&e.name).is_some());
+        let pictures = of(&|e| !e.dir && matches!(backend::kind(&e.name), FileKind::Image | FileKind::Video));
+        (self.movies, self.pictures) = (movies >= 2 && movies * 2 >= self.shown.len(), pictures * 2 > self.shown.len());
         if self.picked.as_ref().is_some_and(|p| !self.shown.iter().any(|&i| self.full(i) == *p)) { self.picked = None }
     }
 
@@ -147,15 +153,8 @@ impl Files {
         self.shown.iter().position(|&i| self.full(i) == full)
     }
 
-    /// Mostly "Title (Year)" names: posters.
-    fn movies(&self) -> bool {
-        let n = self.shown.iter().filter(|&&i| (self.entries[i].dir || backend::kind(&self.entries[i].name) == FileKind::Video) && backend::movie(&self.entries[i].name).is_some()).count();
-        n >= 2 && n * 2 >= self.shown.len()
-    }
-
     fn as_grid(&self) -> bool {
-        let pictures = self.shown.iter().filter(|&&i| !self.entries[i].dir && matches!(backend::kind(&self.entries[i].name), FileKind::Image | FileKind::Video)).count();
-        self.grid.unwrap_or(pictures * 2 > self.shown.len() || self.movies())
+        self.grid.unwrap_or(self.pictures || self.movies)
     }
 
     fn step(&mut self, by: isize) {
@@ -260,7 +259,7 @@ impl App {
                 let (col, row) = (i % columns as usize, i / columns as usize);
                 let card = Rect::from_min_size(r.min + vec2(col as f32 * (w + GAP), row as f32 * (76.0 + GAP)), vec2(w, 76.0));
                 let resp = theme::click(ui, card, Id::unique(("share", &s.id)), &s.name, 14);
-                theme::rect(ui.painter(), card, 14, if resp.hovered() { c.hover } else { c.surface }, Some(c.border));
+                theme::rect(ui.painter(), card, 14, c.surface.lerp_to_gamma(c.hover, theme::hover(ui, &resp)), Some(c.border));
                 let (icon, sub) = match s.kind { "disk" => (Icon::Folder, "On this computer"), "ftp" => (Icon::Router, "Drive on your network"), _ => (Icon::Phone, "Shared from a device") };
                 theme::tile(ui.painter(), Rect::from_min_size(card.min + vec2(16.0, 18.0), vec2(40.0, 40.0)), icon, s.kind == "device");
                 theme::text(ui.painter(), card.left() + 70.0, card.top() + 35.0, &s.name, BODY, S, c.text, w - 86.0);
@@ -312,7 +311,7 @@ impl App {
             let w = theme::width(&p, label, LABEL, if on { S } else { R }) + 26.0;
             let r = Rect::from_min_size(pos2(at, y), vec2(w, 30.0));
             let resp = theme::click(ui, r, Id::unique(("filter", label)), label, 15);
-            theme::rect(&p, r, 15, if on { c.ink } else if resp.hovered() { c.hover } else { c.surface }, (!on).then_some(c.strong));
+            theme::rect(&p, r, 15, if on { c.ink } else { c.surface.lerp_to_gamma(c.hover, theme::hover(ui, &resp)) }, (!on).then_some(c.strong));
             theme::text(&p, at + 13.0, y + 20.0, label, LABEL, if on { S } else { R }, if on { c.on_ink } else { c.text }, w);
             if resp.clicked() {
                 self.files.filter = filter;
@@ -325,7 +324,7 @@ impl App {
         let grid = self.files.as_grid();
         let r = Rect::from_min_size(pos2(right - 34.0, y - 2.0), vec2(34.0, 34.0));
         let resp = theme::click(ui, r, Id::unique("view"), if grid { "Show as list" } else { "Show as grid" }, 17);
-        theme::rect(&p, r, 17, if resp.hovered() { c.hover } else { c.surface }, Some(c.strong));
+        theme::rect(&p, r, 17, c.surface.lerp_to_gamma(c.hover, theme::hover(ui, &resp)), Some(c.strong));
         theme::icon(&p, Rect::from_center_size(r.center(), vec2(16.0, 16.0)), if grid { Icon::List } else { Icon::Grid }, c.text);
         if resp.on_hover_text(if grid { "Show as list" } else { "Show as grid" }).clicked() { self.files.grid = Some(!grid) }
 
@@ -333,7 +332,7 @@ impl App {
         let label = match self.files.sort { Sort::Name => "Name", Sort::Newest => "Newest", Sort::Largest => "Largest" };
         let r = Rect::from_min_size(pos2(right - 142.0, y - 2.0), vec2(100.0, 34.0));
         let resp = theme::click(ui, r, Id::unique("sort"), &format!("Sort by: {label}"), 17);
-        theme::rect(&p, r, 17, if resp.hovered() { c.hover } else { c.surface }, Some(c.strong));
+        theme::rect(&p, r, 17, c.surface.lerp_to_gamma(c.hover, theme::hover(ui, &resp)), Some(c.strong));
         theme::text(&p, r.left() + 16.0, r.center().y + 5.0, label, LABEL, R, c.text, 60.0);
         theme::icon(&p, Rect::from_center_size(pos2(r.right() - 18.0, r.center().y), vec2(14.0, 14.0)), Icon::Down, c.muted);
         egui::Popup::menu(&resp).gap(4.0).show(|ui| {
@@ -366,7 +365,7 @@ impl App {
     }
 
     fn grid(&mut self, ui: &mut Ui, area: Rect, place: &Place) {
-        let movies = self.files.movies();
+        let movies = self.files.movies;
         let columns = ((area.width() + GAP) / if movies { 158.0 } else { 164.0 }).round().max(2.0);
         let w = ((area.width() - GAP * (columns - 1.0)) / columns).floor();
         let (h, text) = if movies { ((w * 1.34).floor(), 52.0) } else { ((w * 0.72).floor(), 42.0) };
@@ -399,17 +398,18 @@ impl App {
         let i = self.files.shown[n];
         let full = self.files.full(i);
         let e = &self.files.entries[i];
-        let (name, dir, size) = (e.name.rsplit('/').next().unwrap_or(&e.name).to_string(), e.dir, e.size);
+        let (modified, name, dir, size) = (e.modified, e.name.rsplit('/').next().unwrap_or(&e.name).to_string(), e.dir, e.size);
         let on = self.files.picked.as_ref() == Some(&full);
         let resp = theme::click(ui, r.with_max_y(r.bottom() + text - 8.0), Id::unique(("cell", &full)), &name, 12);
-        match self.picture(place, &full, dir, movies) {
+        match self.picture(place, &full, modified, dir, movies) {
             Some(tex) => theme::cover(p, r, 11, &tex),
             None => {
                 theme::rect(p, r, 11, c.soft, None);
                 theme::icon(p, Rect::from_center_size(r.center(), vec2(36.0, 36.0)), if dir { Icon::Folder } else { icon_for(&name) }, c.accent_text);
             }
         }
-        if resp.hovered() && !on { p.rect_stroke(r, 11.0, Stroke::new(1.5, c.active), StrokeKind::Inside); }
+        let over = theme::hover(ui, &resp);
+        if over > 0.0 && !on { p.rect_stroke(r, 11.0, Stroke::new(1.5, c.active.gamma_multiply(over)), StrokeKind::Inside); }
         if on { p.rect_stroke(r.expand(4.0), 14.0, Stroke::new(2.5, c.accent), StrokeKind::Inside); }
         let film = movies.then(|| backend::movie(&name)).flatten();
         let weight = if on { S } else { R };
@@ -437,16 +437,16 @@ impl App {
                     let full = self.files.full(i);
                     let e = &self.files.entries[i];
                     let (folder, name) = e.name.rsplit_once('/').map_or(("", e.name.as_str()), |(d, n)| (d, n));
-                    let (name, dir) = (name.to_string(), e.dir);
+                    let (name, dir, modified) = (name.to_string(), e.dir, e.modified);
                     let mut sub = if dir { "Folder".to_string() } else { backend::size(e.size) };
                     if !dir && e.modified > 0 { sub = format!("{sub} · {}", backend::date(e.modified)) }
                     if !folder.is_empty() { sub = format!("{folder} · {sub}") }
                     let on = self.files.picked.as_ref() == Some(&full);
                     let row = r.shrink2(vec2(0.0, 1.0));
                     let resp = theme::click(ui, row, Id::unique(("row", &full)), &name, 11);
-                    if on || resp.hovered() { theme::rect(ui.painter(), row, 11, if on { c.soft } else { c.hover }, None) }
+                    if on { theme::rect(ui.painter(), row, 11, c.soft, None) } else { theme::hover_rect(ui, &resp, row, 11) }
                     let pic = Rect::from_min_size(r.min + vec2(8.0, 8.0), vec2(40.0, 40.0));
-                    match (!dir).then(|| self.picture(place, &full, false, false)).flatten() {
+                    match (!dir).then(|| self.picture(place, &full, modified, false, false)).flatten() {
                         Some(tex) => theme::cover(ui.painter(), pic, 9, &tex),
                         None => theme::tile(ui.painter(), pic, if dir { Icon::Folder } else { icon_for(&name) }, false),
                     }
@@ -496,7 +496,7 @@ impl App {
     }
 
     /// A small picture, if this file gets one: as on the web page, never for files on phones, which would be fetched whole.
-    fn picture(&mut self, place: &Place, full: &str, dir: bool, movies: bool) -> Option<egui::TextureHandle> {
+    fn picture(&mut self, place: &Place, full: &str, modified: u64, dir: bool, movies: bool) -> Option<super::Picture> {
         if place.kind == "device" { return None }
         let wanted = if dir { movies && self.ffmpeg && backend::movie(full.rsplit('/').next().unwrap_or(full)).is_some() } else {
             match backend::kind(full) {
@@ -506,9 +506,8 @@ impl App {
             }
         };
         if !wanted { return None }
-        let stamp = self.files.position(full).map_or(0, |n| self.files.entries[self.files.shown[n]].modified);
         let b = self.b.clone();
-        self.pictures.get(&format!("{}|{full}|{stamp}", place.id), |key| b.thumb(key, place.id.clone(), full.to_string(), dir)).cloned()
+        self.pictures.get(&format!("{}|{full}|{modified}", place.id), |key| b.thumb(key, place.id.clone(), full.to_string(), dir))
     }
 
     /// What is picked and what can be done with it; the folder itself when nothing is.
@@ -558,7 +557,7 @@ impl App {
         let mut y = inner.top();
         if h > 60.0 {
             let pic = Rect::from_min_size(inner.min, vec2(inner.width(), h));
-            match self.picture(place, &full, dir, dir) {
+            match self.picture(place, &full, modified, dir, dir) {
                 Some(tex) => {
                     theme::cover(&p, pic, 11, &tex);
                     if kind == FileKind::Video && !dir {
@@ -664,15 +663,22 @@ impl App {
         let strip = ui.interact(full.with_max_y(full.top() + 56.0), Id::unique("viewer bar"), Sense::drag());
         if strip.drag_started() { ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag) }
 
-        let b = self.b.clone();
-        let whole = self.pictures.get(&format!("whole|{}|{path}", place.id), |key| b.photo(key, place.id.clone(), path.clone())).cloned();
+        // the photos on both sides are read ahead, so the next one is there at once
+        let mut whole = None;
+        for n in [at, at + 1, at.wrapping_sub(1)] {
+            let Some(f) = photos.get(n) else { continue };
+            let b = self.b.clone();
+            let pic = self.pictures.get(&format!("whole|{}|{f}", place.id), |key| b.photo(key, place.id.clone(), f.clone()));
+            if n == at { whole = pic }
+        }
+        let modified = self.files.position(&path).map_or(0, |n| self.files.entries[self.files.shown[n]].modified);
         let area = Rect::from_min_max(full.min + vec2(0.0, 56.0), full.max - vec2(0.0, 16.0));
-        match whole.or_else(|| self.picture(&place, &path, false, false)) {
-            Some(tex) => {
-                let size = tex.size_vec2();
+        match whole.or_else(|| self.picture(&place, &path, modified, false, false)) {
+            Some(pic) => {
+                let size = pic.tex.size_vec2();
                 let k = (area.width() / size.x).min(area.height() / size.y);
                 let k = if size.x > 1000.0 { k.min(1.0 / ui.ctx().pixels_per_point() * 2.0) } else { k.min(3.0) };
-                ui.painter().image(tex.id(), Rect::from_center_size(area.center(), size * k), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+                ui.painter().image(pic.tex.id(), Rect::from_center_size(area.center(), size * k), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
             }
             None => { ui.put(Rect::from_center_size(area.center(), vec2(30.0, 30.0)), egui::Spinner::new().color(Color32::GRAY)); }
         }
@@ -697,7 +703,7 @@ impl App {
             self.files.viewer = None;
         } else if next != at {
             // only the photos around the current one are kept whole
-            self.pictures.0.retain(|k, _| !k.starts_with("whole|") || photos[next.saturating_sub(1)..(next + 2).min(photos.len())].iter().any(|f| k.ends_with(f.as_str())));
+            self.pictures.all.retain(|k, _| !k.starts_with("whole|") || photos[next.saturating_sub(1)..(next + 2).min(photos.len())].iter().any(|f| k.ends_with(f.as_str())));
             (self.files.viewer, self.files.picked) = (Some(photos[next].clone()), Some(photos[next].clone()));
             self.files.reveal = true;
         }

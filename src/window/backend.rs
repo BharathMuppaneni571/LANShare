@@ -219,7 +219,7 @@ impl Backend {
                     if res.status().is_success() { axum::body::to_bytes(res.into_body(), 200 << 20).await.ok().map(|b| b.to_vec()) } else { None }
                 }
             };
-            let pic = tokio::task::spawn_blocking(move || read_picture(&bytes?, 4096)).await.ok().flatten();
+            let pic = tokio::task::spawn_blocking(move || read_picture(&bytes?, 2560)).await.ok().flatten();
             b.tell(Msg::Picture(key, pic));
         });
     }

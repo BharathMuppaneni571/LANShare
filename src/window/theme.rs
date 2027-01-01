@@ -193,6 +193,25 @@ fn slide(ctx: &egui::Context, id: Id, to: usize) -> f32 {
     if next.2 == since { at } else { next.0 }
 }
 
+/// How much of its hover look a control shows, 0 to 1: it fades in and out instead of blinking.
+pub fn hover(ui: &Ui, resp: &Response) -> f32 {
+    let over = resp.hovered() && ui.is_enabled();
+    if CALM.load(Ordering::Relaxed) { f32::from(u8::from(over)) } else { ui.ctx().animate_bool_with_time(resp.id.with("over"), over, 0.11) }
+}
+
+/// The hover background of a row.
+pub fn hover_rect(ui: &Ui, resp: &Response, r: Rect, radius: u8) {
+    let t = hover(ui, resp);
+    if t > 0.0 { rect(ui.painter(), r, radius, c().hover.gamma_multiply(t), None) }
+}
+
+/// From 0 to 1 within `seconds` after `since`.
+pub fn ramp(ctx: &egui::Context, since: std::time::Instant, seconds: f32) -> f32 {
+    let t = if CALM.load(Ordering::Relaxed) { 1.0 } else { (since.elapsed().as_secs_f32() / seconds).min(1.0) };
+    if t < 1.0 { ctx.request_repaint() }
+    1.0 - (1.0 - t).powi(3)
+}
+
 // ---- shapes and controls ----
 
 pub fn rect(p: &Painter, r: Rect, radius: u8, fill: Color32, stroke: Option<Color32>) {
@@ -239,11 +258,11 @@ pub fn button_width(p: &Painter, label: &str, icon: bool, kind: Kind) -> f32 {
 pub fn button(ui: &Ui, r: Rect, label: &str, mark: Option<Icon>, kind: Kind) -> Response {
     let c = c();
     let resp = click(ui, r, ui.scope_id().with(("button", label, r.min.round().x as i32, r.min.round().y as i32)), label, 16);
-    let (down, over) = (resp.is_pointer_button_down_on(), resp.hovered() && ui.is_enabled());
+    let (down, over) = (resp.is_pointer_button_down_on(), hover(ui, &resp));
     let (fill, edge, fg) = match kind {
-        Kind::Primary => (if over { c.ink_hover } else { c.ink }, None, c.on_ink),
-        Kind::Plain => (if over { c.hover } else { c.surface }, Some(c.strong), c.text),
-        Kind::Danger => (if over { c.hover } else { c.surface }, Some(c.strong), c.err),
+        Kind::Primary => (c.ink.lerp_to_gamma(c.ink_hover, over), None, c.on_ink),
+        Kind::Plain => (c.surface.lerp_to_gamma(c.hover, over), Some(c.strong), c.text),
+        Kind::Danger => (c.surface.lerp_to_gamma(c.hover, over), Some(c.strong), c.err),
     };
     let shown = if down { r.shrink(1.0) } else { r };
     let p = ui.painter();
@@ -270,10 +289,11 @@ pub fn icon_button(ui: &Ui, center: Pos2, which: Icon, hint: &str) -> Response {
     let r = Rect::from_center_size(center, vec2(32.0, 32.0));
     let resp = click(ui, r, ui.scope_id().with(("icon", hint, center.round().x as i32, center.round().y as i32)), hint, 16);
     let c = c();
-    if resp.hovered() {
-        rect(ui.painter(), r, 16, if c.dark { c.strong } else { c.border }, None);
+    let over = hover(ui, &resp);
+    if over > 0.0 {
+        rect(ui.painter(), r, 16, if c.dark { c.strong } else { c.border }.gamma_multiply(over), None);
     }
-    icon(ui.painter(), Rect::from_center_size(center, vec2(17.0, 17.0)), which, if resp.hovered() { c.text } else { c.muted });
+    icon(ui.painter(), Rect::from_center_size(center, vec2(17.0, 17.0)), which, c.muted.lerp_to_gamma(c.text, over));
     resp.on_hover_text(hint)
 }
 
@@ -340,11 +360,12 @@ pub fn nav_position(ctx: &egui::Context, to: usize) -> f32 {
     slide(ctx, Id::unique("nav"), to)
 }
 
-/// A picture that fills `r`, cropped rather than stretched, with rounded corners.
-pub fn cover(p: &Painter, r: Rect, radius: u8, tex: &egui::TextureHandle) {
-    let (have, want) = (tex.aspect_ratio(), r.aspect_ratio());
+/// A picture that fills `r`, cropped rather than stretched, with rounded corners. A new one fades in.
+pub fn cover(p: &Painter, r: Rect, radius: u8, pic: &super::Picture) {
+    let (have, want) = (pic.tex.aspect_ratio(), r.aspect_ratio());
     let uv = if have > want { vec2(want / have, 1.0) } else { vec2(1.0, have / want) };
-    p.add(egui::epaint::RectShape::filled(r, CornerRadius::same(radius), Color32::WHITE).with_texture(tex.id(), Rect::from_center_size(pos2(0.5, 0.5), uv)));
+    let tint = Color32::WHITE.gamma_multiply(ramp(p.ctx(), pic.since, 0.22));
+    p.add(egui::epaint::RectShape::filled(r, CornerRadius::same(radius), tint).with_texture(pic.tex.id(), Rect::from_center_size(pos2(0.5, 0.5), uv)));
 }
 
 /// A centred icon, title and hint for a list with nothing in it.

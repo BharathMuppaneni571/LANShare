@@ -104,9 +104,11 @@ pub async fn thumbnail(src: Source, key: &str, is_video: bool) -> Option<PathBuf
     };
     let tmp = out.with_extension("tmp.jpg");
     for seek in [at, 0.0] {
-        let ok = tokio::time::timeout(Duration::from_secs(40), tokio::process::Command::from(crate::command("ffmpeg"))
-            .args(["-hide_banner", "-loglevel", "error", "-y", "-ss", &format!("{seek:.1}"), "-i"])
-            .arg(src.arg())
+        let mut ffmpeg = crate::command("ffmpeg");
+        ffmpeg.args(["-hide_banner", "-loglevel", "error", "-y"]);
+        if seek > 0.0 { ffmpeg.args(["-ss", &format!("{seek:.1}")]); } // FFmpeg finds nothing in a picture when told to seek, even to 0
+        let ok = tokio::time::timeout(Duration::from_secs(40), tokio::process::Command::from(ffmpeg)
+            .arg("-i").arg(src.arg())
             .args(["-frames:v", "1", "-vf", "scale=360:-2", "-q:v", "5"])
             .arg(&tmp).stdin(Stdio::null()).kill_on_drop(true).status()).await
             .is_ok_and(|s| s.is_ok_and(|s| s.success()));

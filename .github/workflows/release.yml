@@ -1,10 +1,10 @@
-# Every push to main or native-window is tested and built on all three systems.
+# Every push to main is tested and built on all three systems.
 # Pushing a tag like v0.1.0 also publishes the builds as a GitHub Release.
 name: Build and release
 
 on:
   push:
-    branches: [main, native-window]
+    branches: [main]
     tags: ["v*"]
   pull_request:
 
@@ -17,11 +17,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-latest, target: x86_64-pc-windows-msvc, name: windows-x64, rustflags: "-C target-feature=+crt-static" } # no Visual C++ runtime needed
-          - { os: ubuntu-latest, target: x86_64-unknown-linux-musl, name: linux-x64 } # static: runs on any distro, without a window
-          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, name: linux-x64-deb } # with a window; 22.04 so that older systems can run it
-          - { os: macos-latest, target: aarch64-apple-darwin, name: macos-apple-silicon }
-          - { os: macos-latest, target: x86_64-apple-darwin, name: macos-intel }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, name: windows-x64, app: lanshare-windows-x64.exe, extra: lanshare-windows-x64-licenses.txt, rustflags: "-C target-feature=+crt-static" } # no Visual C++ runtime needed
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-musl, name: linux-x64, app: lanshare-linux-x64.tar.gz } # static: runs on any distro, without a window
+          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, name: linux-x64-deb, app: lanshare-linux-x64.deb } # with a window; 22.04 so that older systems can run it
+          - { os: macos-latest, target: aarch64-apple-darwin, name: macos-apple-silicon, app: lanshare-macos-apple-silicon.pkg, extra: lanshare-macos-apple-silicon.tar.gz }
+          - { os: macos-latest, target: x86_64-apple-darwin, name: macos-intel, app: lanshare-macos-intel.pkg, extra: lanshare-macos-intel.tar.gz }
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -38,10 +38,17 @@ jobs:
       - run: cargo build --release --locked --target ${{ matrix.target }}
       - name: Package
         run: bash package.sh "target/${{ matrix.target }}/release" "lanshare-${{ matrix.name }}"
+      # the files themselves, not in a zip, which works for one file at a time
       - uses: actions/upload-artifact@v7
         with:
-          name: lanshare-${{ matrix.name }}
-          path: dist/*
+          path: dist/${{ matrix.app }}
+          archive: false
+          if-no-files-found: error
+      - if: matrix.extra
+        uses: actions/upload-artifact@v7
+        with:
+          path: dist/${{ matrix.extra }}
+          archive: false
           if-no-files-found: error
 
   release:

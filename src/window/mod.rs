@@ -85,10 +85,12 @@ struct App {
     pin_error: &'static str,
     toast: Option<Toast>,
     dialog: Option<Dialog>,
+    dialog_since: Option<Instant>,
     pictures: Pictures,
     qr: Option<(String, TextureHandle)>,
     dragged: Vec<PathBuf>, // files held over the window
     drag_at: Option<Pos2>,
+    recent: Option<(Instant, Vec<crate::Received>)>, // the list on Home; looking whether the files still exist takes the disk
     received: Option<crate::Received>, // the last one seen, to notice new ones
     autostart: bool,
     ffmpeg: bool,
@@ -104,17 +106,35 @@ struct Toast {
 
 /// Pictures by file, made on first use. None while one is being made or when there is none.
 #[derive(Default)]
-struct Pictures(HashMap<String, Option<TextureHandle>>);
+struct Pictures {
+    all: HashMap<String, (Option<Picture>, u64)>, // with when it was last shown, in asks
+    asks: u64,
+}
+
+#[derive(Clone)]
+struct Picture {
+    tex: TextureHandle,
+    since: Instant,
+}
 
 impl Pictures {
     /// The picture for `key`, calling `make` the first time.
-    fn get(&mut self, key: &str, make: impl FnOnce(String)) -> Option<&TextureHandle> {
-        if !self.0.contains_key(key) {
-            if self.0.len() > 800 { self.0.clear() } // shortcut: what's on screen is simply made again
-            self.0.insert(key.to_string(), None);
-            make(key.to_string());
+    fn get(&mut self, key: &str, make: impl FnOnce(String)) -> Option<Picture> {
+        self.asks += 1;
+        if let Some((pic, used)) = self.all.get_mut(key) {
+            *used = self.asks;
+            return pic.clone();
         }
-        self.0[key].as_ref()
+        if self.all.len() > 800 {
+            // forget the half that hasn't been on screen for longest
+            let mut used: Vec<u64> = self.all.values().map(|v| v.1).collect();
+            let (_, middle, _) = used.select_nth_unstable(400);
+            let middle = *middle;
+            self.all.retain(|_, v| v.1 > middle);
+        }
+        self.all.insert(key.to_string(), (None, self.asks));
+        make(key.to_string());
+        None
     }
 }
 
@@ -179,7 +199,7 @@ impl App {
         });
         Self {
             b, rx, tray, screen: Screen::Home, since: f64::NEG_INFINITY, visible: !hidden, drawn: 0, files: Default::default(),
-            note: String::new(), notes_seen: 0, pin: None, pin_error: "", toast: None, dialog: None, pictures: Default::default(), qr: None,
+            note: String::new(), notes_seen: 0, pin: None, pin_error: "", toast: None, dialog: None, dialog_since: None, recent: None, pictures: Default::default(), qr: None,
             dragged: vec![], drag_at: None, received: None, autostart: false, ffmpeg: true, system_dark: false, stopped: None,
         }
     }
@@ -194,8 +214,8 @@ impl App {
             Msg::Listed(seq, r) => self.files.listed(seq, r),
             Msg::Relist => self.files.load(&self.b),
             Msg::Picture(key, pic) => {
-                let tex = pic.map(|p| ctx.load_texture(&key, p, TextureOptions { mipmap_mode: None, ..TextureOptions::LINEAR }));
-                self.pictures.0.insert(key, tex);
+                let pic = pic.map(|p| Picture { tex: ctx.load_texture(&key, p, TextureOptions { mipmap_mode: None, ..TextureOptions::LINEAR }), since: Instant::now() });
+                if let Some(slot) = self.pictures.all.get_mut(&key) { slot.0 = pic } // or it was forgotten meanwhile
             }
             Msg::Details(key, text) => { self.files.details.insert(key, text); }
             Msg::Picked(what, paths) => match what {
@@ -447,15 +467,20 @@ impl App {
         let Some(t) = &self.toast else { return };
         let stay = Duration::from_millis(if t.undo.is_some() { 7000 } else { 3500 });
         let Some(left) = stay.checked_sub(t.at.elapsed()) else { return self.toast = None };
-        ui.ctx().request_repaint_after(left);
+        ui.ctx().request_repaint_after(left.saturating_sub(Duration::from_millis(180)));
         let c = c();
+        // it rises into place, and fades away at the end
+        let shown = theme::ramp(ui.ctx(), t.at, 0.25);
+        let gone = (left.as_secs_f32() / 0.18).min(1.0);
+        if gone < 1.0 { ui.ctx().request_repaint() }
         let mid = (full.left() + SIDEBAR + full.right()) / 2.0;
         let (text, undo) = (t.text.clone(), t.undo.clone());
         let g = theme::layout(ui.painter(), &text, LABEL, R, c.on_ink, 460.0, 2);
         let size = g.size() + vec2(36.0 + if undo.is_some() { 64.0 } else { 0.0 }, 22.0);
-        let r = Rect::from_min_size(pos2(mid - size.x / 2.0, full.bottom() - 24.0 - size.y), size);
+        let r = Rect::from_min_size(pos2(mid - size.x / 2.0, full.bottom() - 24.0 - size.y + (1.0 - shown) * 14.0), size);
         // the area is no larger than the toast, or it would swallow clicks beside it
         egui::Area::new(Id::unique("toast")).order(egui::Order::Tooltip).fixed_pos(r.min).constrain(false).show(ui.ctx(), |ui| {
+            ui.multiply_opacity(shown * gone);
             ui.painter().add(theme::shadow().as_shape(r, 18));
             theme::rect(ui.painter(), r, 18, c.ink, None);
             ui.painter().galley(r.min + vec2(18.0, 11.0), g, c.on_ink);
@@ -473,13 +498,14 @@ impl App {
     }
 
     fn draw_dialog(&mut self, ui: &mut Ui) {
-        let Some(d) = self.dialog.take() else { return };
+        let Some(d) = self.dialog.take() else { return self.dialog_since = None };
+        let shown = theme::ramp(ui.ctx(), *self.dialog_since.get_or_insert_with(Instant::now), 0.2);
         let c = c();
         let mut keep = true;
         let mut chosen = None;
         let frame = egui::Frame::new().fill(c.surface).stroke(egui::Stroke::new(1.0, c.strong)).corner_radius(18).shadow(theme::shadow());
-        let scrim = Color32::from_black_alpha(if c.dark { 130 } else { 70 });
-        let modal = egui::Modal::new(Id::unique("dialog")).frame(frame).backdrop_color(scrim).show(ui.ctx(), |ui| match &d {
+        let scrim = Color32::from_black_alpha(if c.dark { 130 } else { 70 }).gamma_multiply(shown);
+        let modal = egui::Modal::new(Id::unique("dialog")).frame(frame).backdrop_color(scrim).show(ui.ctx(), |ui| { ui.multiply_opacity(shown); match &d {
             Dialog::Confirm { title, body, yes, action } => {
                 let text = theme::layout(ui.painter(), body, 13.0, R, c.muted, 352.0, 6);
                 let (r, _) = ui.allocate_exact_size(vec2(400.0, text.size().y + 126.0), Sense::hover());
@@ -515,7 +541,7 @@ impl App {
                     }
                 }
             }
-        });
+        }});
         if keep && !modal.should_close() { self.dialog = Some(d) }
         if let Some(a) = chosen { self.act(a) }
     }
@@ -581,7 +607,7 @@ impl eframe::App for App {
         if let Some(r) = newest.filter(|r| self.received.as_ref().is_none_or(|seen| (seen.at, &seen.path) != (r.at, &r.path))) {
             self.say(format!("Received {} from {}", backend::file_name(&r.path), r.from));
             if !ctx.input(|i| i.focused) { ctx.send_viewport_cmd(ViewportCommand::RequestUserAttention(UserAttentionType::Informational)) }
-            self.received = Some(r);
+            (self.received, self.recent) = (Some(r), None);
         }
     }
 

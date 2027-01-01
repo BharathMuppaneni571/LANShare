@@ -106,7 +106,7 @@ impl App {
                 for (i, (url, name)) in others.iter().enumerate() {
                     let r = Rect::from_min_size(pos2(x + 4.0, y + 4.0 + i as f32 * ROW), vec2(wide - 8.0, ROW));
                     let resp = theme::click(ui, r.shrink2(vec2(0.0, 1.0)), Id::unique(("other", url)), name, 11).on_hover_text("Open in the browser");
-                    if resp.hovered() { theme::rect(&p, r.shrink2(vec2(0.0, 1.0)), 11, c.hover, None) }
+                    theme::hover_rect(ui, &resp, r.shrink2(vec2(0.0, 1.0)), 11);
                     theme::tile(&p, Rect::from_min_size(r.min + vec2(12.0, 12.0), vec2(38.0, 38.0)), Icon::Laptop, false);
                     theme::text(&p, r.left() + 62.0, r.top() + 27.0, name, BODY, S, c.text, wide - 120.0);
                     theme::text(&p, r.left() + 62.0, r.top() + 46.0, url.trim_start_matches("http://"), SMALL, R, c.muted, wide - 120.0);
@@ -127,7 +127,7 @@ impl App {
         let (fill, edge) = match (held, dragging) {
             (true, _) => (c.soft, Some(Stroke::new(2.0, c.accent))),
             (_, true) => (c.surface, Some(Stroke::new(1.0, c.strong))),
-            _ => (if resp.hovered() { c.hover } else { c.card }, None),
+            _ => (c.card.lerp_to_gamma(c.hover, theme::hover(ui, &resp)), None),
         };
         p.rect(r, 14.0, fill, edge.unwrap_or(Stroke::NONE), StrokeKind::Inside);
         theme::tile(p, Rect::from_min_size(r.min + vec2(14.0, 16.0), vec2(40.0, 40.0)), if phone { Icon::Phone } else { Icon::Laptop }, true);
@@ -220,7 +220,11 @@ impl App {
     fn received_list(&mut self, ui: &Ui, at: egui::Pos2) {
         let (c, p) = (c(), ui.painter());
         theme::text(p, at.x, at.y, "Received", HEADLINE, S, c.text, 120.0);
-        let list: Vec<_> = self.b.s.received.lock().unwrap().iter().filter(|r| r.path.exists()).take(3).cloned().collect();
+        if self.recent.as_ref().is_none_or(|(at, _)| at.elapsed() > Duration::from_secs(2)) {
+            let all: Vec<_> = self.b.s.received.lock().unwrap().iter().cloned().collect();
+            self.recent = Some((std::time::Instant::now(), all.into_iter().filter(|r| r.path.exists()).take(3).collect()));
+        }
+        let list = self.recent.as_ref().map_or(vec![], |r| r.1.clone());
         let accepts = self.b.s.cfg.lock().unwrap().inbox;
         if list.is_empty() {
             let hint = if accepts { "Files that phones send to this computer show up here." } else { "This computer doesn't accept files. Turn it on in Settings." };
@@ -234,7 +238,7 @@ impl App {
             let name = backend::file_name(&f.path);
             let row = Rect::from_min_size(pos2(at.x - 6.0, y - 5.0), vec2(SIDE + 12.0, 50.0));
             let resp = theme::click(ui, row, Id::unique(("received", &f.path)), &name, 11).on_hover_text(system::SHOW_IN);
-            if resp.hovered() { theme::rect(p, row, 11, c.hover, None) }
+            theme::hover_rect(ui, &resp, row, 11);
             let pic = Rect::from_min_size(pos2(at.x, y), vec2(40.0, 40.0));
             match self.received_picture(&f.path) {
                 Some(tex) => theme::cover(p, pic, 9, &tex),
@@ -247,10 +251,10 @@ impl App {
         }
     }
 
-    fn received_picture(&mut self, path: &Path) -> Option<egui::TextureHandle> {
+    fn received_picture(&mut self, path: &Path) -> Option<super::Picture> {
         let name = path.to_string_lossy();
         if !backend::is_photo(&name) { return None }
         let (b, path) = (self.b.clone(), path.to_path_buf());
-        self.pictures.get(&format!("received|{name}"), |key| b.picture_of(key, path)).cloned()
+        self.pictures.get(&format!("received|{name}"), |key| b.picture_of(key, path))
     }
 }
