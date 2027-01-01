@@ -149,7 +149,13 @@ fn plain(p: &FsPath) -> String {
 }
 
 fn computer_name() -> String {
-    std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).unwrap_or_else(|_| "This computer".into())
+    static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    NAME.get_or_init(|| {
+        // Linux and macOS don't export the name to programs; ask `hostname`
+        std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).ok()
+            .or_else(|| command("hostname").output().ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()))
+            .filter(|n| !n.is_empty()).unwrap_or_else(|| "This computer".into())
+    }).clone()
 }
 
 /// A note on the shared clipboard. Kept in memory only: gone when the server stops.
@@ -187,6 +193,7 @@ fn unix(t: std::io::Result<std::time::SystemTime>) -> u64 {
 fn main() {
     let mut cfg = config::load();
     let mut folders = vec![];
+    #[cfg(windows)]
     let mut hide_console = false;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
@@ -206,7 +213,10 @@ fn main() {
                 cfg.folders.clear();
                 cfg.ftp.clear();
             }
+            #[cfg(windows)]
             "--tray" => hide_console = true,
+            #[cfg(not(windows))]
+            "--tray" => {} // the tray is Windows only
             _ => folders.push(PathBuf::from(&a)),
         }
     }
@@ -440,15 +450,16 @@ struct AddFolder {
     path: String,
 }
 
-/// Empty path: show the Windows folder picker on this computer's screen.
+/// Empty path: show the folder picker on this computer's screen.
 async fn add_folder(State(s): State<St>, ConnectInfo(addr): ConnectInfo<SocketAddr>, Json(r): Json<AddFolder>) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
     if !is_local(&s, addr.ip()) {
         return Err((StatusCode::FORBIDDEN, LOCAL_ONLY.into()));
     }
     let path = match r.path.trim() {
-        "" => match tokio::task::spawn_blocking(config::pick_folder).await.ok().flatten() {
-            Some(p) => p,
-            None => return Ok(Json(serde_json::json!({ "cancelled": true }))),
+        "" => match tokio::task::spawn_blocking(config::pick_folder).await {
+            Ok(Ok(Some(p))) => p,
+            Ok(Ok(None)) => return Ok(Json(serde_json::json!({ "cancelled": true }))),
+            _ => return Err((StatusCode::BAD_REQUEST, "No folder picker on this computer. Type the folder's path instead".into())),
         },
         p => PathBuf::from(p),
     };
@@ -953,7 +964,7 @@ async fn inbox_upload(State(s): State<St>, Path(name): Path<String>, Query(q): Q
     let name = FsPath::new(&name).file_name().map(|n| n.to_string_lossy().into_owned()).filter(|n| !n.is_empty())
         .ok_or((StatusCode::BAD_REQUEST, "bad file name"))?;
     let dir = config::inbox_dir();
-    tokio::fs::create_dir_all(&dir).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "can't create the Downloads\\LAN Share folder"))?;
+    tokio::fs::create_dir_all(&dir).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "can't create the LAN Share folder in Downloads"))?;
     let saved = save_body(&dir.join(&name), body).await?;
     println!("Received {} from {}", saved.display(), if q.from.is_empty() { "a device" } else { &q.from });
     Ok(saved.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
@@ -1318,7 +1329,11 @@ mod tests {
         let root = FsPath::new("root");
         assert_eq!(safe_join(root, "a/b.txt"), Some(root.join("a/b.txt")));
         assert_eq!(safe_join(root, ""), Some(root.to_path_buf()));
-        for bad in ["../x", "a/../../x", "/etc/passwd", "C:/Windows", "..\\x"] {
+        for bad in ["../x", "a/../../x", "/etc/passwd"] {
+            assert_eq!(safe_join(root, bad), None, "{bad}");
+        }
+        #[cfg(windows)] // elsewhere these are ordinary file names
+        for bad in ["C:/Windows", "..\\x"] {
             assert_eq!(safe_join(root, bad), None, "{bad}");
         }
     }

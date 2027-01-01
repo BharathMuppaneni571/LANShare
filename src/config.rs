@@ -40,6 +40,11 @@ pub fn load() -> Config {
 pub fn save(c: &Config) {
     let d = dir();
     let _ = std::fs::create_dir_all(&d);
+    #[cfg(unix)] // the PIN is in there: keep other users of this computer out
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o700));
+    }
     if let Err(e) = std::fs::write(d.join("config.json"), serde_json::to_string_pretty(c).unwrap()) {
         eprintln!("Could not save settings: {e}");
     }
@@ -84,19 +89,22 @@ pub fn set_autostart(on: bool) -> bool {
         .status().is_ok_and(|s| s.success())
 }
 
-/// Windows folder picker, shown on the laptop's own screen. None if cancelled or not on Windows.
-pub fn pick_folder() -> Option<PathBuf> {
-    if !cfg!(windows) {
-        return None;
-    }
+/// The system's folder picker, shown on the computer's own screen. Ok(None) if cancelled, Err if there is no picker.
+pub fn pick_folder() -> std::io::Result<Option<PathBuf>> {
     // shortcut: PowerShell's built-in dialog instead of a GUI crate
     let script = "Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.FolderBrowserDialog; \
                   $f.Description = 'Choose a folder to share with LAN Share'; $f.ShowNewFolderButton = $false; \
                   $w = New-Object System.Windows.Forms.Form; $w.TopMost = $true; \
                   if ($f.ShowDialog($w) -eq 'OK') { [Console]::OutputEncoding = [Text.Encoding]::UTF8; $f.SelectedPath }";
-    let out = crate::command("powershell").args(["-NoProfile", "-STA", "-Command", script]).output().ok()?;
+    let out = if cfg!(windows) {
+        crate::command("powershell").args(["-NoProfile", "-STA", "-Command", script]).output()?
+    } else if cfg!(target_os = "macos") {
+        crate::command("osascript").args(["-e", "POSIX path of (choose folder with prompt \"Choose a folder to share with LAN Share\")"]).output()?
+    } else {
+        crate::command("zenity").args(["--file-selection", "--directory", "--title=Choose a folder to share with LAN Share"]).output()?
+    };
     let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    (!path.is_empty()).then(|| PathBuf::from(path))
+    Ok((!path.is_empty()).then(|| PathBuf::from(path)))
 }
 
 #[cfg(test)]

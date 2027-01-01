@@ -299,11 +299,11 @@
     <h3>Folders shared from this computer</h3>
     <ul class="clips" id="setFolders"></ul>
     <button class="btn" id="setPick" style="justify-self:start"><span data-i="folder"></span>Add folder…</button>
-    <form id="setPathForm" class="inline-form"><input type="text" id="setPath" placeholder="or type a path, e.g. D:\Movies" aria-label="Folder path to share"><button class="btn">Add</button></form>
+    <form id="setPathForm" class="inline-form"><input type="text" id="setPath" placeholder="or type the full path of a folder" aria-label="Folder path to share"><button class="btn">Add</button></form>
     <h3>Other devices</h3>
     <label class="toggle"><input type="checkbox" id="setUpload"><span>Let them upload into shared folders and the router drive</span></label>
     <label class="toggle"><input type="checkbox" id="setInbox"><span>Accept files sent to this computer<span class="sub" id="setInboxDir"></span></span></label>
-    <label class="toggle"><input type="checkbox" id="setDelete"><span>Let them delete files and folders<span class="sub">From this computer’s folders they go to the Recycle Bin. On the router drive deleting is permanent.</span></span></label>
+    <label class="toggle"><input type="checkbox" id="setDelete"><span>Let them delete files and folders<span class="sub">From this computer’s folders they go to the Recycle Bin (Trash). On the router drive deleting is permanent.</span></span></label>
     <h3>PIN lock</h3>
     <p class="note" id="setPinNote"></p>
     <form id="setPinForm" class="inline-form"><input type="text" id="setPin" inputmode="numeric" pattern="\d{4,12}" required placeholder="4 to 12 digits" aria-label="New PIN" autocomplete="off"><button class="btn">Set PIN</button><button class="btn" type="button" id="setPinOff">Remove</button></form>
@@ -483,7 +483,7 @@ function fileRow(full, bytes, showFolder, items = [], grid = false) {
 function askDelete(full, isDir) {
   const name = full.split('/').pop();
   const what = isDir ? `the folder “${name}”${cur.kind === 'ftp' ? '' : ' and everything in it'}` : `“${name}”`;
-  return confirm(`Delete ${what}?\n\n${cur.kind === 'ftp' ? 'This is permanent: router storage has no Recycle Bin.' : 'It goes to the Recycle Bin on the computer running LAN Share.'}`);
+  return confirm(`Delete ${what}?\n\n${cur.kind === 'ftp' ? 'This is permanent: router storage has no Recycle Bin.' : 'It goes to the Recycle Bin (Trash) on the computer running LAN Share.'}`);
 }
 async function deletePath(full) {
   const r = await api('DELETE', `/f/${cur.id}/${enc(full)}`);
@@ -1051,7 +1051,7 @@ function renderSettings() {
   $('#setPinNote').textContent = s.pin ? 'On. Other devices must enter the PIN once. This computer never needs it.' : 'Off. Anyone on your Wi-Fi can open LAN Share.';
   $('#setPinOff').hidden = !s.pin;
   $('#setFfmpeg').textContent = s.ffmpeg ? 'FFmpeg found: every video format plays in the browser, with thumbnails and posters.'
-    : 'FFmpeg not found. To play MKV/AVI/HEVC videos and see thumbnails, install it (winget install ffmpeg) and restart LAN Share.';
+    : 'FFmpeg not found. To play MKV/AVI/HEVC videos and see thumbnails, install it (Windows: winget install ffmpeg, Mac: brew install ffmpeg, Linux: your package manager) and restart LAN Share.';
 }
 const setOpt = async body => { await api('POST', '/api/settings', body); await loadSettings(); };
 $('#openSet').onclick = () => { renderSettings(); $('#setDlg').showModal(); loadSettings(); };
