@@ -15,9 +15,43 @@ Run one small app on one computer; everything else just needs a web browser. No 
 
 [Download](#download) · [Features](#features) · [Getting started](#getting-started) · [How to use it](#how-to-use-it) · [Tech specs](#tech-specs) · [Security](#security) · [Troubleshooting](#troubleshooting) · [Build from source](#build-from-source) · [License](#license) · [Credits](#third-party-software-and-licences)
 
+<br>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/home-dark.webp">
+  <img src="assets/screenshots/home-light.webp" alt="The LAN Share window: nearby devices, an upload in progress, shared folders, and a QR code for connecting a phone" width="900">
+</picture>
+
 </div>
 
 ---
+
+## Screenshots
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <picture><source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/photos-dark.webp"><img src="assets/screenshots/photos-light.webp" alt="A folder of photos, with details and actions for the picked one"></picture>
+      <br><b>Files</b><br>Search, sort, view, send
+    </td>
+    <td width="50%" align="center">
+      <picture><source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/movies-dark.webp"><img src="assets/screenshots/movies-light.webp" alt="A film library with posters"></picture>
+      <br><b>Videos</b><br>Film folders become a library
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <picture><source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/clipboard-dark.webp"><img src="assets/screenshots/clipboard-light.webp" alt="Notes and links from three devices"></picture>
+      <br><b>Clipboard</b><br>Notes and links on every device
+    </td>
+    <td align="center">
+      <picture><source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/settings-dark.webp"><img src="assets/screenshots/settings-light.webp" alt="Settings: PIN, approving devices, permissions, startup, TV and updates"></picture>
+      <br><b>Settings</b><br>You decide who gets in and what they may do
+    </td>
+  </tr>
+</table>
+
+<sub>Taken on Linux, with sample files. The app window comes with releases after 0.1.0.</sub>
 
 ## Download
 
@@ -40,6 +74,8 @@ Every file is on the [latest release page](https://github.com/BharathMuppaneni57
 **An app on your computer**
 - LAN Share opens in its own window: shared folders, files, clipboard, settings and the QR code for phones
 - Drop files on a nearby device to send them, or on a folder to add them
+- Shows who is watching, downloading or uploading right now, and lets you stop it
+- Updates itself on Windows: it downloads the new version, checks it and restarts. On a Mac it opens the installer for you.
 - Keeps sharing from the tray (the menu bar on a Mac) when you close the window, if you like
 - Light and dark, following your system or your own choice
 
@@ -52,8 +88,11 @@ Every file is on the [latest release page](https://github.com/BharathMuppaneni57
 - Seeking, subtitles (`.srt` and `.vtt` files in the same folder), and "Continue watching" on each device
 - With [FFmpeg](https://ffmpeg.org) installed: thumbnails, posters, and on-the-fly conversion of formats browsers can't play, such as MKV, AVI and HEVC
 
+- Watch on TV: smart TVs find your videos, music and photos by themselves (DLNA; off by default)
+
 **Send and receive**
 - Upload from any device into the shared folders (off by default; never overwrites a file)
+- Uploads to the computer carry on by themselves after a lost connection
 - Share a folder or files *from* a phone or another computer, straight from its browser
 - Send files to one nearby device, which accepts or declines
 - A shared clipboard for text and links
@@ -62,7 +101,7 @@ Every file is on the [latest release page](https://github.com/BharathMuppaneni57
 - QR code for connecting phones
 - Detects a USB drive shared by your router over FTP, and can add other FTP servers
 - Finds other computers running LAN Share on the same network
-- Optional PIN lock
+- Optional PIN lock, and optional approval of every new device
 
 ### Differences between systems
 
@@ -72,6 +111,7 @@ Every file is on the [latest release page](https://github.com/BharathMuppaneni57
 | App window | ✅ | `.deb` only | ✅ |
 | Dropping files on a device to send them | ✅ | asks for the device after the drop | ✅ |
 | Tray or menu bar icon | ✅ | where the desktop shows tray icons | ✅ |
+| Updating from the app | ✅ | opens the download page | through the Mac's installer |
 
 Without the app window, or with `--no-window`, LAN Share runs in the terminal and you manage it in a browser on the same computer, at `http://localhost:8080`. On Linux, **Add folder…** there needs `zenity`; without it, type the folder's path.
 
@@ -132,10 +172,10 @@ lanshare ~/Movies ~/Pictures                         # Linux, macOS
 
 | Screen | What it does |
 | --- | --- |
-| **Home** | Nearby devices, your shared folders, the QR code, and files you received |
+| **Home** | Nearby devices, what they are doing right now, your shared folders, the QR code, and files you received |
 | **Files** | Everything shared on the network: search, sort, view photos, play videos, send, delete |
 | **Clipboard** | Notes and links that every connected device can see |
-| **Settings** | What other devices may do, PIN, startup and appearance |
+| **Settings** | Who can connect and what they may do, startup, appearance, TV and updates |
 
 - **Send to a phone:** click the phone on Home and pick the files, or drop them on it. LAN Share must be open in the phone's browser, which asks before it accepts.
 - **Videos:** **Play** uses this computer's own video player. **Play in browser** opens the web page, which converts other formats with FFmpeg, shows subtitles and remembers where you stopped.
@@ -177,6 +217,8 @@ Search and ZIP download don't work on FTP storage, and ZIP download doesn't work
 1. On the computer, turn on **Settings → Let them upload into shared folders and the router drive**.
 2. On any device, open the folder and choose **Upload**. On a computer you can also drag files into the page.
 
+If the connection drops, keep the page open: the upload carries on where it stopped, for up to ten minutes. Picking the same file again within two days also continues it. This works for folders on the computer and for files sent to it, not for FTP storage.
+
 An upload never overwrites a file: a second `photo.jpg` is saved as `photo (1).jpg`.
 
 ### Send files to one device
@@ -195,6 +237,19 @@ Tap **Share**, name the device, and pick a folder or files. Keep the page open w
 
 Open **Clipboard**, type or paste text or a link, and press **Send** (`Ctrl+Enter`, or `Cmd+Enter` on a Mac). Every connected device sees it and can copy it. Notes are kept only in memory and are gone when the program stops.
 
+### Approve new devices
+
+Turn on **Settings → Approve new devices**, and a phone or computer that opens LAN Share for the first time waits until you choose **Allow** on the computer. Devices that are connected when you turn it on stay allowed. **Settings** lists the allowed devices, and a removed one has to ask again. It works with or without a PIN.
+
+LAN Share recognises a browser by a cookie, so a device asks again after its browser data is cleared, or in a private window. TVs have no cookies and are recognised by their address.
+
+### Watch on TV
+
+1. Turn on **Settings → Watch on TV**.
+2. On the TV, open its media player or source list and pick the entry that ends in **LAN Share**.
+
+The TV sees the videos, music and photos in folders on this computer, never other files, and can't change anything. A TV can't type a PIN, so while this is on, **any device on your network can open those media files without the PIN**. Turn on **Approve new devices** as well to be asked about each TV. The TV plays the files itself, so it must know their format; an `.srt` file with the same name as the video is offered as subtitles.
+
 ### Delete files
 
 Deleting is always possible on the computer itself, and off by default for other devices. Files in shared folders go to the Recycle Bin or Trash. On FTP storage **deleting is permanent**, and a folder must be empty first.
@@ -210,11 +265,18 @@ Settings can only be changed on the computer running LAN Share, in the app windo
 | Accept files sent to this computer | On |
 | Let other devices delete | Off |
 | PIN lock (4 to 12 digits) | Off |
+| Approve new devices | Off |
+| Watch on TV | Off |
 | Start LAN Share with this computer | Off |
 | When you close the window (app only) | Keep sharing |
 | Appearance (app only) | Same as the system |
+| Look for new versions (app only) | On |
 
 If you later move the program, turn **Start LAN Share with this computer** off and on again.
+
+### Updates
+
+The app asks GitHub once a day whether there is a newer version, and **Update available** appears in the window. Nothing else is sent, and you can turn it off in Settings. LAN Share restarts only when no device is in the middle of a transfer.
 
 ### Add it to your home screen
 
@@ -252,7 +314,8 @@ The port, uploads, PIN, FTP servers and folders are remembered for the next run.
 | **Release builds** | Windows x64, Linux x64 (static with musl, and a `.deb` with the window), macOS Apple silicon and Intel |
 | **Web port** | TCP 8080, on all IPv4 network interfaces. Change it with `--port`. |
 | **Discovery port** | UDP 45454. Each computer announces itself every 5 seconds and drops off the list after 20 seconds of silence. |
-| **Protocols** | HTTP with byte ranges for seeking, WebSocket for live devices and browser shares, anonymous FTP for router storage |
+| **TV port** | UDP 1900 (SSDP), only while **Watch on TV** is on |
+| **Protocols** | HTTP with byte ranges for seeking, WebSocket for live devices and browser shares, anonymous FTP for router storage, UPnP/DLNA for TVs |
 | **Encryption** | None (plain HTTP and FTP). See [Security](#security). |
 | **Who can connect** | Private, link-local and loopback addresses only |
 
@@ -261,7 +324,8 @@ The port, uploads, PIN, FTP servers and folders are remembered for the next run.
 - **Shared folders** are read straight from disk and streamed.
 - **ZIP downloads** are made while they download, without compression and without a temporary file.
 - **Browser shares and device-to-device sends** pass through the computer running LAN Share, which streams them from one browser to the other and doesn't store them.
-- **Uploads** are written as they arrive. If one breaks off, the partial file is removed.
+- **Uploads** to this computer are written to a hidden part file (`.….lanshare-part`) beside the target, which gets its real name once it's complete. An abandoned one is removed after two days, at the next upload to that folder. Uploads to FTP storage that break off are removed at once.
+- **Updates** come from this project's GitHub releases over HTTPS, and are used only if their SHA-256 checksum matches the one GitHub lists.
 
 ### Video conversion
 
@@ -299,10 +363,11 @@ Delete the settings folder to start fresh.
 
 LAN Share is meant for a network you trust, such as your home Wi-Fi.
 
-- Without a PIN, **anyone on the network** can see and download everything you share. Set a PIN if guests use your Wi-Fi.
+- Without a PIN, **anyone on the network** can see and download everything you share. Set a PIN or turn on **Approve new devices** if guests use your Wi-Fi.
 - Traffic is plain HTTP, **not encrypted**, and that includes the PIN. Don't use it on public Wi-Fi.
 - Connections from public internet addresses are refused. Don't forward its port on your router or put it behind a reverse proxy or tunnel: visitors would then appear to come from your own network.
 - Five wrong PINs lock a device out for a minute.
+- **Watch on TV** opens your media files to the network without the PIN. Documents and other files stay behind it.
 - The PIN is stored unencrypted in the settings file.
 - Entering the PIN once keeps a browser signed in for up to a year, or until you change the PIN. The computer running LAN Share never needs it.
 - Settings can only be changed on that computer.
@@ -314,6 +379,8 @@ LAN Share is meant for a network you trust, such as your home Wi-Fi.
 **"Can't use port 8080".** Another program uses the port. Choose **Use a free port** in the window, or start with `--port 9000`.
 
 **Videos don't play, or there are no thumbnails.** Install FFmpeg and restart LAN Share. Settings shows whether it was found.
+
+**The TV doesn't find this computer.** UDP port 1900 must be allowed by the firewall, and the TV must be on the same network. Some TVs look for new media sources only when they start.
 
 **Other LAN Share computers don't appear.** UDP port 45454 must be allowed by the firewall. Discovery assumes a typical home network (a `/24` subnet). Opening the other computer's address directly still works.
 
@@ -339,6 +406,11 @@ The program is `target/release/lanshare` (`lanshare.exe` on Windows). Run the te
 | `src/config.rs` | Saved settings, folder picker, start with the computer |
 | `src/media.rs` | FFmpeg thumbnails and video conversion |
 | `src/discover.rs` | Finding other LAN Share computers |
+| `src/access.rs` | Approving new devices |
+| `src/activity.rs` | What devices are doing right now |
+| `src/resume.rs` | Uploads that carry on after a break |
+| `src/dlna.rs` | Watch on TV |
+| `src/update.rs` | New versions |
 
 ### Publishing a release
 
@@ -378,10 +450,13 @@ LAN Share is built on great open-source work. These libraries are used directly,
 | [image](https://github.com/image-rs/image) | Pictures in the app window | MIT or Apache-2.0 |
 | [rfd](https://github.com/PolyMeilex/rfd) | File and folder dialogs | MIT |
 | [tray-icon](https://github.com/tauri-apps/tray-icon) | Tray and menu bar icon | MIT or Apache-2.0 |
+| [ureq](https://github.com/algesten/ureq) | Downloading updates | MIT or Apache-2.0 |
+| [sha2](https://github.com/RustCrypto/hashes) | Checking updates | MIT or Apache-2.0 |
+| [socket2](https://github.com/rust-lang/socket2) | Being found by TVs | MIT or Apache-2.0 |
 | [windows-sys](https://github.com/microsoft/windows-rs) | Windows system calls (Windows only) | MIT or Apache-2.0 |
 | [objc2](https://github.com/madsmtm/objc2) | macOS system calls (macOS only) | MIT |
 
-These libraries bring in others of their own. Most are also MIT or Apache-2.0; a few use similar licences, such as matchit (MIT and BSD-3-Clause), zlib-rs (Zlib) and libloading (ISC). The direct list is in [Cargo.toml](Cargo.toml), and every library with its exact version is in [Cargo.lock](Cargo.lock).
+These libraries bring in others of their own. Most are also MIT or Apache-2.0; a few use similar licences, such as matchit (MIT and BSD-3-Clause), zlib-rs (Zlib), libloading (ISC), and ring and rustls-webpki, which secure the update download (ISC). The direct list is in [Cargo.toml](Cargo.toml), and every library with its exact version is in [Cargo.lock](Cargo.lock).
 
 Downloads after version 0.1.0 come with the full licence texts: `THIRD-PARTY-LICENSES.txt` inside the Linux and macOS files, and `lanshare-windows-x64-licenses.txt` beside the Windows program.
 
