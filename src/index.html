@@ -1,0 +1,1080 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#4f46e5">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="LAN Share">
+<title>LAN Share</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f5f6fa; --card: #fff; --text: #111827; --muted: #6b7280; --line: #e6e8ef;
+    --accent: #4f46e5; --accent-text: #fff; --soft: #eef0ff; --danger: #dc2626;
+    --radius: 14px; --shadow: 0 1px 2px #0000000d, 0 4px 16px #0000000a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0d0f14; --card: #161922; --text: #e8eaf0; --muted: #9aa1b2; --line: #262a36; --accent: #8b8cf8; --accent-text: #0d0f14; --soft: #1f2140; --shadow: none; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-tap-highlight-color: transparent; }
+  svg { width: 20px; height: 20px; flex: none; }
+  button, a, label { font: inherit; color: inherit; }
+  [hidden] { display: none !important; }
+
+  /* header */
+  header { position: sticky; top: 0; z-index: 5; background: color-mix(in srgb, var(--bg) 85%, transparent); backdrop-filter: blur(12px); border-bottom: 1px solid var(--line); }
+  .bar { max-width: 1040px; margin: 0 auto; padding: 12px 16px; display: flex; align-items: center; gap: 12px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 650; font-size: 1.1rem; margin-right: auto; cursor: pointer; background: none; border: 0; padding: 0; }
+  .logo { width: 34px; height: 34px; border-radius: 10px; background: var(--accent); color: var(--accent-text); display: grid; place-items: center; }
+  #mine { max-width: 1040px; margin: 0 auto; padding: 0 16px 10px; display: flex; gap: 8px; flex-wrap: wrap; }
+  #mine:empty { display: none; }
+  .chip { display: inline-flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; border-radius: 99px; background: var(--soft); color: var(--accent); font-size: .85rem; font-weight: 550; }
+  .chip .dot { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 0 3px #22c55e33; }
+  .chip.off { color: var(--muted); }
+  .chip.off .dot { background: #9ca3af; box-shadow: none; }
+  .chip button { border: 0; background: none; padding: 4px; border-radius: 50%; display: grid; cursor: pointer; }
+  .chip button svg { width: 16px; height: 16px; }
+
+  main { max-width: 1040px; margin: 0 auto; padding: 16px 16px calc(96px + env(safe-area-inset-bottom)); }
+
+  /* buttons */
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 42px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); cursor: pointer; text-decoration: none; font-weight: 550; white-space: nowrap; transition: border-color .15s, background .15s; }
+  .btn:hover { border-color: var(--accent); }
+  .btn.primary { background: var(--accent); color: var(--accent-text); border-color: transparent; }
+  .btn.primary:hover { filter: brightness(1.08); }
+  .btn input[type=file] { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .btn:focus-within, .btn:focus-visible, a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .icon-btn { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; border: 0; background: none; cursor: pointer; color: var(--muted); flex: none; }
+  .icon-btn:hover { background: var(--soft); color: var(--accent); }
+
+  /* home: share cards */
+  h1 { font-size: 1.35rem; margin: 8px 0 4px; }
+  .lead { color: var(--muted); margin: 0 0 18px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+  .card { display: flex; align-items: center; gap: 14px; padding: 16px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); text-decoration: none; transition: transform .15s, border-color .15s; min-width: 0; }
+  .card:hover { border-color: var(--accent); transform: translateY(-1px); }
+  .card strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tile { width: 44px; height: 44px; border-radius: 11px; background: var(--soft); color: var(--accent); display: grid; place-items: center; flex: none; overflow: hidden; }
+  .tile img { width: 100%; height: 100%; object-fit: cover; }
+  .tile.dev { background: #dcfce7; color: #15803d; }
+  @media (prefers-color-scheme: dark) { .tile.dev { background: #12301f; color: #4ade80; } }
+  .sub { display: block; color: var(--muted); font-size: .82rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* browse */
+  #crumbs { display: flex; align-items: center; gap: 2px; overflow-x: auto; scrollbar-width: none; margin-bottom: 12px; white-space: nowrap; }
+  #crumbs button { border: 0; background: none; padding: 6px 8px; border-radius: 8px; cursor: pointer; color: var(--muted); }
+  #crumbs button:hover { background: var(--soft); color: var(--accent); }
+  #crumbs button:last-child { color: var(--text); font-weight: 600; }
+  #crumbs svg { width: 14px; height: 14px; color: var(--muted); }
+  .toolbar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+  .search { flex: 1 1 260px; display: flex; align-items: center; gap: 8px; padding: 0 12px; min-height: 42px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--muted); }
+  .search:focus-within { border-color: var(--accent); }
+  .search input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font: inherit; color: var(--text); }
+  .list { list-style: none; margin: 0; padding: 4px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
+  .item { display: flex; align-items: center; gap: 12px; padding: 8px; border-radius: 10px; }
+  .item:hover { background: var(--soft); }
+  .item > a:not(.icon-btn) { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; text-decoration: none; min-height: 44px; }
+  .item .name { min-width: 0; }
+  .item .name b { display: block; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .empty { padding: 40px 16px; text-align: center; color: var(--muted); }
+  .empty svg { width: 36px; height: 36px; opacity: .5; display: block; margin: 0 auto 8px; }
+
+  /* share sheet + viewer */
+  dialog { border: 0; padding: 0; color: var(--text); background: var(--card); }
+  dialog::backdrop { background: #0008; backdrop-filter: blur(2px); }
+  #shareDlg { width: min(440px, 100vw); border-radius: 18px; box-shadow: 0 20px 60px #0004; }
+  @media (max-width: 600px) { #shareDlg { margin: auto 0 0; max-width: 100vw; border-radius: 18px 18px 0 0; padding-bottom: env(safe-area-inset-bottom); } }
+  .sheet { padding: 20px; display: grid; gap: 14px; }
+  .sheet h2 { margin: 0; font-size: 1.15rem; display: flex; align-items: center; justify-content: space-between; }
+  .sheet label.field { display: grid; gap: 6px; font-size: .85rem; color: var(--muted); }
+  .sheet input[type=text] { font: inherit; color: var(--text); padding: 11px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); }
+  .choices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .choice { display: grid; justify-items: start; gap: 6px; padding: 14px; border-radius: 12px; border: 1px solid var(--line); cursor: pointer; position: relative; }
+  .choice:hover, .choice:focus-within { border-color: var(--accent); background: var(--soft); }
+  .choice input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .choice .sub { white-space: normal; }
+  .note { font-size: .82rem; color: var(--muted); margin: 0; }
+  #viewer { width: 100vw; height: 100dvh; max-width: 100vw; max-height: 100dvh; background: #000; }
+  #view { width: 100%; height: 100%; display: grid; place-items: center; }
+  #view img, #view video { max-width: 100%; max-height: 100dvh; }
+  #view audio { width: min(90vw, 520px); }
+  #viewBar { position: fixed; top: max(12px, env(safe-area-inset-top)); left: 12px; right: 12px; display: flex; gap: 8px; align-items: center; color: #fff; }
+  #viewBar span { margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 1px 3px #000; }
+  #viewBar .icon-btn { background: #fff2; color: #fff; }
+
+  /* toast + drop zone */
+  #toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(420px, calc(100vw - 32px)); background: var(--text); color: var(--bg); border-radius: 12px; padding: 12px 14px; box-shadow: 0 10px 30px #0004; z-index: 20; font-size: .9rem; }
+  #toast progress { width: 100%; height: 6px; margin-top: 8px; accent-color: var(--accent); display: block; }
+  body.dragging main::after { content: "Drop files to upload here"; position: fixed; inset: 12px; border: 3px dashed var(--accent); border-radius: 18px; background: color-mix(in srgb, var(--soft) 85%, transparent); display: grid; place-items: center; font-size: 1.3rem; font-weight: 600; color: var(--accent); z-index: 30; pointer-events: none; }
+
+  @media (max-width: 600px) {
+    .btn .lbl { display: none; } /* icon-only actions on phones */
+    .toolbar { flex-wrap: nowrap; }
+    .toolbar .search { flex-basis: 0; }
+    .toolbar .btn { padding: 0 12px; }
+    .bar .btn.primary .lbl { display: inline; }
+    .bar .btn:not(.primary) { padding: 0 11px; }
+    .brand { font-size: 1rem; }
+  }
+
+  /* clipboard, QR, continue watching */
+  .badge { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--danger); color: #fff; font-size: .72rem; display: grid; place-items: center; }
+  #openClip { position: relative; }
+  @media (max-width: 600px) { #openClip .badge { position: absolute; top: -4px; right: -4px; } }
+  #offerDlg .row-between .btn { flex: 1; }
+  .card.device { cursor: pointer; }
+  .card .send-hint { color: var(--accent); flex: none; }
+  #clipDlg, #qrDlg, #offerDlg { width: min(520px, 100vw); border-radius: 18px; box-shadow: 0 20px 60px #0004; }
+  @media (max-width: 600px) { #clipDlg, #qrDlg, #offerDlg { margin: auto 0 0; max-width: 100vw; border-radius: 18px 18px 0 0; padding-bottom: env(safe-area-inset-bottom); } }
+  .clip-form { display: grid; gap: 8px; }
+  .clip-form textarea { font: inherit; color: var(--text); padding: 11px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); resize: vertical; min-height: 70px; }
+  .clip-form textarea:focus { outline: 2px solid var(--accent); border-color: transparent; }
+  .clip-form .btn { justify-self: end; }
+  .clips { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; max-height: 45vh; overflow: auto; }
+  .clips li { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; display: grid; gap: 6px; }
+  .clips .meta { display: flex; justify-content: space-between; align-items: center; color: var(--muted); font-size: .8rem; }
+  .clips .body { white-space: pre-wrap; word-break: break-word; max-height: 9em; overflow: auto; }
+  .clips .body a { color: var(--accent); }
+  .clips .empty { padding: 20px; border: 0; }
+  .row-between { display: flex; justify-content: space-between; align-items: center; gap: 4px 10px; flex-wrap: wrap; }
+  .row-between h1 { margin-right: auto; }
+  .linkish { border: 0; background: none; color: var(--accent); cursor: pointer; padding: 4px; }
+  .qr { border-radius: 12px; background: #fff; padding: 10px; width: 220px; height: 220px; box-sizing: content-box; }
+  #qrUrl { font-size: .95rem; word-break: break-all; text-align: left; }
+  .card .bar-progress, .item .bar-progress { height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; margin-top: 6px; }
+  .bar-progress i { display: block; height: 100%; background: var(--accent); }
+  .card .name { flex: 1; min-width: 0; }
+  .card .name b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .grid > .lead { grid-column: 1 / -1; }
+
+  /* settings, PIN */
+  #setDlg, #pinDlg { width: min(520px, 100vw); border-radius: 18px; box-shadow: 0 20px 60px #0004; }
+  @media (max-width: 600px) { #setDlg { margin: auto 0 0; max-width: 100vw; border-radius: 18px 18px 0 0; padding-bottom: env(safe-area-inset-bottom); } }
+  #pinDlg::backdrop { background: var(--bg); }
+  .sheet input[type=password] { font: inherit; font-size: 1.4rem; letter-spacing: .3em; text-align: center; color: var(--text); padding: 11px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); }
+  .inline-form { display: flex; gap: 8px; }
+  .inline-form input { flex: 1; min-width: 0; }
+  .toggle { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
+  .toggle input { width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--accent); flex: none; }
+  .toggle .sub { white-space: normal; }
+  .sheet h3 { margin: 4px 0 0; font-size: .95rem; }
+  #setFolders .meta { color: var(--text); font-size: inherit; }
+  #setFolders li { min-width: 0; }
+  #setFolders .name { flex: 1; min-width: 0; }
+  @media (max-width: 420px) { .brand .txt { display: none; } }
+
+  /* sort/filter + grid view */
+  .viewbar { display: flex; gap: 8px; justify-content: flex-end; align-items: center; margin: -4px 0 12px; }
+  .viewbar select { font: inherit; font-size: .88rem; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 7px 8px; min-height: 38px; }
+  .list.gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px; }
+  .gallery .item { flex-direction: column; align-items: stretch; gap: 6px; position: relative; padding: 6px; }
+  .gallery .item > a:not(.icon-btn) { flex-direction: column; align-items: stretch; gap: 6px; }
+  .gallery .tile { width: 100%; height: auto; aspect-ratio: 1; border-radius: 10px; }
+  .gallery .tile svg { width: 36px; height: 36px; }
+  .gallery.movies .tile { aspect-ratio: 2 / 3; }
+  .gallery .item > .icon-btn { position: absolute; top: 10px; right: 10px; background: #000a; color: #fff; width: 34px; height: 34px; }
+  .gallery .item > .del:not(:last-child) { right: 48px; }
+  .item .del:hover { color: var(--danger); }
+  .gallery .name b { font-size: .88rem; }
+  .gallery .empty { grid-column: 1 / -1; }
+  .tags { display: inline-flex; gap: 4px; margin-left: 4px; }
+  .tags i { font-style: normal; font-size: .68rem; font-weight: 650; padding: 0 5px; border-radius: 5px; background: var(--soft); color: var(--accent); }
+
+  /* viewer: previous/next + seek bar for converted videos */
+  .navbtn { position: fixed; top: 50%; transform: translateY(-50%); background: #fff2 !important; color: #fff !important; width: 44px; height: 64px; }
+  #viewPrev { left: 8px; } #viewNext { right: 8px; }
+  #view.conv { padding-bottom: 64px; }
+  #view.conv video { max-height: calc(100dvh - 64px); }
+  #seek { position: fixed; left: 12px; right: 12px; bottom: max(12px, env(safe-area-inset-bottom)); display: flex; gap: 10px; align-items: center; color: #fff; font-size: .85rem; }
+  #seek input { flex: 1; accent-color: var(--accent); }
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <button class="brand" id="home" aria-label="LAN Share, all shares"><span class="logo" data-i="wifi"></span><span class="txt">LAN Share</span></button>
+    <button class="btn" id="openSet" aria-label="Settings" hidden><span data-i="gear"></span></button>
+    <button class="btn" id="openClip" aria-label="Shared clipboard"><span data-i="clipboard"></span><span class="lbl">Clipboard</span><span class="badge" id="clipBadge" hidden></span></button>
+    <button class="btn" id="openQr" aria-label="Connect another device"><span data-i="qr"></span><span class="lbl">Connect</span></button>
+    <button class="btn primary" id="openShare"><span data-i="plus"></span><span class="lbl">Share</span></button>
+  </div>
+  <div id="mine" aria-label="Shared from this device"></div>
+</header>
+
+<main>
+  <section id="homeView">
+    <div class="row-between"><h1>Nearby devices</h1><span class="note">You appear as <b id="meName"></b> · <button class="linkish" id="rename">Rename</button></span></div>
+    <p class="lead">Tap a device to send it files. They go straight to it, after it accepts.</p>
+    <div class="grid" id="devices" style="margin-bottom:28px"></div>
+    <input type="file" id="sendPick" multiple hidden>
+    <div id="continue" hidden>
+      <h1>Continue watching</h1>
+      <div class="grid" id="continueList" style="margin-bottom:28px"></div>
+    </div>
+    <h1>Shared on this network</h1>
+    <p class="lead">Open a share to browse, preview and download. Tap <b>Share</b> to add folders from this device.</p>
+    <div class="grid" id="shares"></div>
+    <div id="others" hidden>
+      <h1 style="margin-top:28px">Other LAN Share computers</h1>
+      <p class="lead">Found on this network. Open one to see what it shares.</p>
+      <div class="grid" id="otherList"></div>
+    </div>
+  </section>
+
+  <section id="browseView" hidden>
+    <nav id="crumbs" aria-label="Location"></nav>
+    <div class="toolbar">
+      <label class="search"><span data-i="search"></span><input type="search" id="q" placeholder="Search this share" aria-label="Search this share"></label>
+      <label class="btn" id="upBtn" hidden><span data-i="upload"></span><span class="lbl">Upload</span><input type="file" id="up" multiple></label>
+      <a class="btn" id="zip" hidden aria-label="Download this folder as ZIP"><span data-i="archive"></span><span class="lbl">Download ZIP</span></a>
+    </div>
+    <div class="viewbar" id="viewbar">
+      <select id="sort" aria-label="Sort by"><option value="name">Name</option><option value="new">Newest</option><option value="big">Largest</option></select>
+      <select id="filter" aria-label="Show"><option value="all">All files</option><option value="video">Videos</option><option value="image">Photos</option><option value="audio">Music</option><option value="doc">Documents</option></select>
+      <button class="btn" id="gridBtn" style="padding:0 10px;min-height:38px"></button>
+    </div>
+    <ul class="list" id="list" aria-live="polite"></ul>
+  </section>
+</main>
+
+<dialog id="shareDlg" aria-labelledby="shareTitle">
+  <div class="sheet">
+    <h2><span id="shareTitle">Share from this device</span><button class="icon-btn" id="shareClose" aria-label="Close" data-i="x"></button></h2>
+    <label class="field">Device name<input type="text" id="dev" placeholder="e.g. My phone" autocomplete="off"></label>
+    <div class="choices">
+      <label class="choice"><span class="tile" data-i="folder"></span><b>A folder</b><span class="sub">Everything inside it</span><input type="file" id="pickDir" webkitdirectory multiple></label>
+      <label class="choice"><span class="tile" data-i="file"></span><b>Files</b><span class="sub">Pick one or more</span><input type="file" id="pickFiles" multiple></label>
+    </div>
+    <p class="note">Keep this page open with the screen on while sharing: other devices fetch the files from this tab. iPhone can only share files, not folders.</p>
+  </div>
+</dialog>
+
+<dialog id="clipDlg" aria-labelledby="clipTitle">
+  <div class="sheet">
+    <h2><span id="clipTitle">Shared clipboard</span><button class="icon-btn" id="clipClose" aria-label="Close" data-i="x"></button></h2>
+    <form id="clipForm" class="clip-form">
+      <textarea id="clipText" rows="3" placeholder="Type or paste text, a link, a note… every device on the network sees it" aria-label="Text to share" maxlength="20000"></textarea>
+      <button class="btn primary" type="submit"><span data-i="send"></span>Send</button>
+    </form>
+    <ul class="clips" id="clips"></ul>
+    <p class="note row-between"><span>Kept until the server stops. Last 50 notes.</span><button class="linkish" id="clipClear" type="button">Clear all</button></p>
+  </div>
+</dialog>
+
+<dialog id="offerDlg" aria-labelledby="offerTitle">
+  <div class="sheet">
+    <h2><span id="offerTitle"></span></h2>
+    <p class="note" id="offerSub"></p>
+    <ul class="clips" id="offerFiles"></ul>
+    <div class="row-between"><button class="btn" id="offerNo">Decline</button><button class="btn primary" id="offerYes"><span data-i="download"></span>Accept</button></div>
+  </div>
+</dialog>
+
+<dialog id="qrDlg" aria-labelledby="qrTitle">
+  <div class="sheet" style="justify-items:center;text-align:center">
+    <h2 style="width:100%"><span id="qrTitle">Connect another device</span><button class="icon-btn" id="qrClose" aria-label="Close" data-i="x"></button></h2>
+    <img src="/qr.svg" alt="QR code with this server's address" width="220" height="220" class="qr">
+    <p class="note">Scan with the phone's camera, or type this address in its browser. The device must be on the same Wi-Fi.</p>
+    <div class="row-between" style="width:100%"><code id="qrUrl"></code><button class="btn" id="qrCopy"><span data-i="copy"></span>Copy</button></div>
+  </div>
+</dialog>
+
+<dialog id="viewer" aria-label="Preview">
+  <div id="viewBar"><span id="viewName"></span><button class="icon-btn" id="viewDel" aria-label="Delete" data-i="trash" hidden></button><a class="icon-btn" id="viewDl" aria-label="Download" data-i="download"></a><button class="icon-btn" id="viewClose" aria-label="Close" data-i="x"></button></div>
+  <div id="view"></div>
+  <button class="icon-btn navbtn" id="viewPrev" aria-label="Previous" data-i="left" hidden></button>
+  <button class="icon-btn navbtn" id="viewNext" aria-label="Next" data-i="chevron" hidden></button>
+  <div id="seek" hidden><input type="range" id="seekBar" min="0" step="1" value="0" aria-label="Position in video"><span id="seekTime"></span></div>
+</dialog>
+
+<dialog id="setDlg" aria-labelledby="setTitle">
+  <div class="sheet">
+    <h2><span id="setTitle">Settings</span><button class="icon-btn" id="setClose" aria-label="Close" data-i="x"></button></h2>
+    <h3>Folders shared from this computer</h3>
+    <ul class="clips" id="setFolders"></ul>
+    <button class="btn" id="setPick" style="justify-self:start"><span data-i="folder"></span>Add folder…</button>
+    <form id="setPathForm" class="inline-form"><input type="text" id="setPath" placeholder="or type a path, e.g. D:\Movies" aria-label="Folder path to share"><button class="btn">Add</button></form>
+    <h3>Other devices</h3>
+    <label class="toggle"><input type="checkbox" id="setUpload"><span>Let them upload into shared folders and the router drive</span></label>
+    <label class="toggle"><input type="checkbox" id="setInbox"><span>Accept files sent to this computer<span class="sub" id="setInboxDir"></span></span></label>
+    <label class="toggle"><input type="checkbox" id="setDelete"><span>Let them delete files and folders<span class="sub">From this computer’s folders they go to the Recycle Bin. On the router drive deleting is permanent.</span></span></label>
+    <h3>PIN lock</h3>
+    <p class="note" id="setPinNote"></p>
+    <form id="setPinForm" class="inline-form"><input type="text" id="setPin" inputmode="numeric" pattern="\d{4,12}" required placeholder="4 to 12 digits" aria-label="New PIN" autocomplete="off"><button class="btn">Set PIN</button><button class="btn" type="button" id="setPinOff">Remove</button></form>
+    <label class="toggle" id="setAutoRow"><input type="checkbox" id="setAuto"><span>Start LAN Share when Windows starts<span class="sub">Runs in the tray, next to the clock</span></span></label>
+    <p class="note" id="setFfmpeg"></p>
+  </div>
+</dialog>
+
+<dialog id="pinDlg" aria-labelledby="pinTitle">
+  <form class="sheet" id="pinForm" style="text-align:center">
+    <h2 style="justify-content:center"><span id="pinTitle">Enter PIN</span></h2>
+    <p class="note">This LAN Share is locked. Ask the owner of the computer for the PIN.</p>
+    <input type="password" id="pinIn" inputmode="numeric" autocomplete="current-password" aria-label="PIN" required>
+    <button class="btn primary"><span data-i="lock"></span>Unlock</button>
+    <p class="note" id="pinErr" role="alert" style="color:var(--danger)"></p>
+  </form>
+</dialog>
+
+<div id="toast" role="status" hidden><div id="toastText"></div><progress id="toastBar" max="1" hidden></progress></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const ICONS = { // static, trusted markup
+  wifi: '<path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M2 9a15 15 0 0 1 20 0"/><circle cx="12" cy="19.5" r="1"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  upload: '<path d="M12 16V4m0 0-5 5m5-5 5 5M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2"/>',
+  download: '<path d="M12 4v12m0 0-5-5m5 5 5-5M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2"/>',
+  archive: '<rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4"/>',
+  folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  file: '<path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5"/>',
+  image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/>',
+  video: '<rect x="3" y="5" width="13" height="14" rx="2"/><path d="m16 10 5-3v10l-5-3"/>',
+  audio: '<path d="M9 18V6l11-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/>',
+  laptop: '<rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/>',
+  phone: '<rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/>',
+  chevron: '<path d="m9 6 6 6-6 6"/>',
+  router: '<rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 16.5h.01M11 16.5h.01M17 13V8M13.5 6a5 5 0 0 1 7 0"/>',
+  x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  clipboard: '<rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4.5V3.5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v1M9 10h6M9 14h4"/>',
+  qr: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h4v-3"/>',
+  send: '<path d="M4 12 20 4l-6 16-3-7z"/><path d="m11 13 9-9"/>',
+  copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
+  left: '<path d="m15 6-6 6 6 6"/>',
+  trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>',
+  grid: '<rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/>',
+  list: '<path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>',
+  lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+};
+const icon = name => {
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('fill', 'none'); s.setAttribute('stroke', 'currentColor');
+  s.setAttribute('stroke-width', '1.8'); s.setAttribute('stroke-linecap', 'round'); s.setAttribute('stroke-linejoin', 'round'); s.setAttribute('aria-hidden', 'true');
+  s.innerHTML = ICONS[name];
+  return s;
+};
+document.querySelectorAll('[data-i]').forEach(e => e.prepend(icon(e.dataset.i)));
+
+const enc = p => p.split('/').map(encodeURIComponent).join('/');
+const size = n => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : n < 1073741824 ? (n / 1048576).toFixed(1) + ' MB' : (n / 1073741824).toFixed(2) + ' GB';
+const kind = n => /\.(jpe?g|png|gif|webp|bmp|avif|svg)$/i.test(n) ? 'image' : /\.(mp4|webm|mov|m4v|mkv|avi|wmv|flv|m2ts|mts|mpe?g|3gp|vob|divx)$/i.test(n) ? 'video' : /\.(mp3|m4a|aac|wav|ogg|opus|flac)$/i.test(n) ? 'audio' : null;
+const FILTERS = { video: k => k === 'video', image: k => k === 'image', audio: k => k === 'audio', doc: (k, n) => /\.(pdf|docx?|xlsx?|pptx?|odt|ods|rtf|txt|md|csv|epub)$/i.test(n) };
+// "The Matrix (1999) 1080p BluRay" -> { title, year, tags }; null when the name has no year
+function movieInfo(n) {
+  const m = n.replace(/\.[a-z0-9]{2,4}$/i, '').match(/^(.+?)[\s._\-[(]+((?:19|20)\d\d)(?![\dp])/i);
+  if (!m) return null;
+  const tags = (n.match(/\b(2160p|1080p|720p|480p|4k|hdr|bluray|web-?dl|webrip|x265|hevc)\b/gi) || []).map(t => t.toUpperCase());
+  return { title: m[1].replace(/[._]/g, ' ').trim(), year: m[2], tags: [...new Set(tags)].slice(0, 3) };
+}
+const VIEW = Object.assign({ sort: 'name', filter: 'all' }, JSON.parse(localStorage.view || '{}')); // grid: true/false, or unset = automatic
+const saveView = () => { localStorage.view = JSON.stringify(VIEW); load(); };
+let settings = {}; // from /api/settings: local, pin, upload, inbox, ffmpeg (+ folders etc. on the computer itself)
+const KINDS = { disk: { icon: 'laptop', label: 'On the host computer' }, ftp: { icon: 'router', label: 'Router / network storage' }, device: { icon: 'phone', label: 'Shared from a device' } };
+let cur = null; // { id, name, path, kind: 'disk' | 'ftp' | 'device', upload } while browsing a share
+
+function el(tag, text, attrs = {}) {
+  const e = document.createElement(tag); // textContent only: names come from other devices
+  if (text != null) e.textContent = text;
+  Object.assign(e, attrs);
+  return e;
+}
+const tile = (name, extra = '') => { const t = el('span', null, { className: 'tile ' + extra }); t.append(icon(name)); return t; };
+const nameBlock = (title, sub) => { const d = el('span', null, { className: 'name' }); d.append(el('b', title), el('span', sub, { className: 'sub' })); return d; };
+const emptyState = (ic, text) => { const li = el('li', null, { className: 'empty' }); li.append(icon(ic), text); return li; };
+
+// navigation goes through browser history, so the phone's Back button steps back instead of leaving the app
+function go(next) { history.pushState({ cur: next }, ''); show(next); }
+function show(next) { cur = next; $('#q').value = ''; load(); window.scrollTo(0, 0); }
+history.replaceState({ cur: null }, '');
+onpopstate = e => {
+  if ($('#viewer').open) $('#viewer').close(); // Back closes the viewer first
+  const next = e.state?.cur ?? null;
+  if (JSON.stringify(next) !== JSON.stringify(cur)) show(next);
+};
+$('#home').onclick = () => go(null);
+
+// ---- continue watching: playback positions are remembered per device in localStorage ----
+const posKey = href => 'pos:' + href;
+const getPos = href => { try { return JSON.parse(localStorage[posKey(href)]); } catch { return null; } };
+const clock = s => { s = Math.floor(s); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s % 60).padStart(2, '0'); };
+const progressBar = p => { const b = el('span', null, { className: 'bar-progress' }); b.append(el('i', null, { style: `width:${Math.round(p.t / p.d * 100)}%` })); return b; };
+function continueList() {
+  return Object.keys(localStorage).filter(k => k.startsWith('pos:'))
+    .map(k => getPos(k.slice(4))).filter(p => p?.href && p.d).sort((a, b) => b.at - a.at);
+}
+
+// subtitle files in the same folder: ones named like the movie first, else any .srt/.vtt there
+function subtitlesFor(name, items, dir) {
+  const stem = name.replace(/\.[^.]+$/, '').toLowerCase();
+  const subs = items.filter(it => !it.dir && /\.(srt|vtt)$/i.test(it.name));
+  const named = subs.filter(s => s.name.toLowerCase().startsWith(stem));
+  return (named.length ? named : subs).map(s => ({ label: s.name.replace(/\.(srt|vtt)$/i, ''), href: `/f/${cur.id}/${enc(dir + s.name)}` }));
+}
+async function addSubtitle(video, sub, show) {
+  try {
+    const buf = await (await fetch(sub.href)).arrayBuffer();
+    let text;
+    try { text = new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { text = new TextDecoder('windows-1252').decode(buf); } // older .srt files
+    // parse SRT/VTT into cues ourselves, so they can be shifted when a converted video restarts mid-film
+    const secs = s => s.replace(',', '.').split(':').reduce((a, v) => a * 60 + +v, 0);
+    const cues = [...text.replace(/\r/g, '').matchAll(/((?:\d+:)?\d+:\d+[.,]\d+)\s*-->\s*((?:\d+:)?\d+:\d+[.,]\d+)[^\n]*\n([\s\S]*?)(?=\n\s*\n|$)/g)]
+      .map(m => [secs(m[1]), secs(m[2]), m[3]]);
+    const track = video.addTextTrack('subtitles', sub.label, 'und');
+    track.mode = show ? 'showing' : 'hidden';
+    const s = { track, cues };
+    video.subs.push(s);
+    placeCues(s, video.off);
+  } catch { /* a broken subtitle file shouldn't stop the movie */ }
+}
+function placeCues({ track, cues }, off) {
+  const mode = track.mode;
+  if (mode === 'disabled') track.mode = 'hidden'; // cues are only reachable while enabled
+  for (const c of [...track.cues]) track.removeCue(c);
+  for (const [a, b, text] of cues) if (b > off) track.addCue(new VTTCue(Math.max(0, a - off), b - off, text));
+  track.mode = mode;
+}
+
+// thumbnail URL for a file, if it gets one: FFmpeg makes small ones; without it only local photos show
+function thumbFor(full, k, grid) {
+  if (cur.kind === 'device') return null; // phone-shared files are relayed in full: too heavy for thumbnails
+  if (settings.ffmpeg && (k === 'image' || (grid && k === 'video'))) return `/thumb/${cur.id}/${enc(full)}`;
+  if (k === 'image' && cur.kind === 'disk') return `/f/${cur.id}/${enc(full)}`;
+}
+const imgTile = (src, fallback) => {
+  const t = tile(fallback);
+  if (src) t.replaceChildren(el('img', null, { src, loading: 'lazy', alt: '', onerror: () => t.replaceChildren(icon(fallback)) }));
+  return t;
+};
+const tagged = (nb, tags) => { if (tags?.length) { const s = el('span', null, { className: 'tags' }); s.append(...tags.map(t => el('i', t))); nb.querySelector('.sub').append(s); } return nb; };
+
+// one file row; `full` is the path from the share root; `items` = the folder listing (for subtitles)
+function fileRow(full, bytes, showFolder, items = [], grid = false) {
+  const li = el('li', null, { className: 'item' }), name = full.split('/').pop(), href = `/f/${cur.id}/${enc(full)}`, k = kind(name);
+  const folder = showFolder && full.includes('/') ? full.slice(0, full.lastIndexOf('/')) + ' · ' : '';
+  const saved = k === 'video' && getPos(href);
+  const movie = grid && k === 'video' && movieInfo(name);
+  const a = el('a', null, { href, target: '_blank' });
+  const nb = tagged(nameBlock(movie ? movie.title : name, movie ? movie.year : folder + size(bytes) + (saved ? ` · stopped at ${clock(saved.t)}` : '')), movie?.tags);
+  if (saved) nb.append(progressBar(saved));
+  a.append(imgTile(thumbFor(full, k, grid), k || 'file'), nb);
+  if (k) {
+    const dir = full.includes('/') ? full.slice(0, full.lastIndexOf('/') + 1) : '';
+    const at = viewList.push({ href, name, k, full, del: cur.delete, subs: k === 'video' ? subtitlesFor(name, items, dir) : [], share: cur.name }) - 1;
+    const list = viewList;
+    a.onclick = e => { e.preventDefault(); preview(list, at); };
+  }
+  const dl = el('a', null, { href, download: name, className: 'icon-btn', ariaLabel: 'Download ' + name });
+  dl.append(icon('download'));
+  li.append(a);
+  if (cur.delete) li.append(delBtn(full, false));
+  li.append(dl);
+  return li;
+}
+
+// ---- delete (the server decides who may; on the computer it goes to the Recycle Bin) ----
+function askDelete(full, isDir) {
+  const name = full.split('/').pop();
+  const what = isDir ? `the folder “${name}”${cur.kind === 'ftp' ? '' : ' and everything in it'}` : `“${name}”`;
+  return confirm(`Delete ${what}?\n\n${cur.kind === 'ftp' ? 'This is permanent: router storage has no Recycle Bin.' : 'It goes to the Recycle Bin on the computer running LAN Share.'}`);
+}
+async function deletePath(full) {
+  const r = await api('DELETE', `/f/${cur.id}/${enc(full)}`);
+  if (r) toast(`Deleted ${full.split('/').pop()}`);
+  await load();
+  return !!r;
+}
+function delBtn(full, isDir) {
+  const b = el('button', null, { className: 'icon-btn del', ariaLabel: 'Delete ' + full.split('/').pop(), title: 'Delete',
+    onclick: e => { e.preventDefault(); if (askDelete(full, isDir)) deletePath(full); } });
+  b.append(icon('trash'));
+  return b;
+}
+$('#viewDel').onclick = async () => {
+  const it = viewList[viewAt];
+  if (!$('#viewer').open || !it?.del || !askDelete(it.full, false)) return;
+  releaseMedia(); // let go of the file first: Windows can't delete a file that's being read
+  await wait(300);
+  if (!await deletePath(it.full)) return showMedia(Math.min(viewAt, viewList.length - 1));
+  if (!viewList.length) closeViewer(); else showMedia(Math.min(viewAt, viewList.length - 1)); // the list was just reloaded without it
+};
+
+// ---- viewer: photos, music, video; previous/next with arrows or a swipe ----
+let viewList = [], viewAt = 0, viewSeq = 0;
+function preview(list, i) {
+  viewList = list;
+  if (!$('#viewer').open) { $('#viewer').showModal(); history.pushState({ cur, view: true }, ''); }
+  showMedia(i);
+}
+function releaseMedia() {
+  viewSeq++; // a video still being probed must not start after this
+  // fully release the video so its connection (a router FTP slot / FFmpeg) is freed right away
+  const m = $('#view video, #view audio');
+  if (m) { m.savePos?.(true); m.onerror = null; m.pause(); m.removeAttribute('src'); m.load(); }
+  $('#view').replaceChildren();
+  $('#view').classList.remove('conv');
+  $('#seek').hidden = true;
+}
+function showMedia(i) {
+  releaseMedia();
+  viewAt = i;
+  const it = viewList[i];
+  $('#viewName').textContent = it.name;
+  Object.assign($('#viewDl'), { href: it.href, download: it.name });
+  $('#viewPrev').hidden = i <= 0;
+  $('#viewNext').hidden = i >= viewList.length - 1;
+  $('#viewDel').hidden = !it.del;
+  if (it.k === 'image') $('#view').replaceChildren(el('img', null, { src: it.href, alt: it.name }));
+  else if (it.k === 'audio') $('#view').replaceChildren(el('audio', null, { src: it.href, controls: true, autoplay: true }));
+  else playVideo(it);
+}
+const step = d => { const i = viewAt + d; if (i >= 0 && i < viewList.length) showMedia(i); };
+$('#viewPrev').onclick = () => step(-1);
+$('#viewNext').onclick = () => step(1);
+$('#viewer').onkeydown = e => {
+  if (e.target.matches('video, audio, input')) return; // those use the arrows themselves
+  if (e.key === 'ArrowLeft') step(-1); else if (e.key === 'ArrowRight') step(1);
+};
+let touchX = null, touchY = 0;
+$('#view').ontouchstart = e => { touchX = e.target.tagName === 'IMG' ? e.touches[0].clientX : null; touchY = e.touches[0].clientY; };
+$('#view').ontouchend = e => {
+  if (touchX == null) return;
+  const dx = e.changedTouches[0].clientX - touchX, dy = e.changedTouches[0].clientY - touchY;
+  if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) step(dx < 0 ? 1 : -1);
+};
+
+// Videos the browser can't play (MKV with AC3, HEVC, AVI…) are converted live by FFmpeg on the computer.
+// A converted stream can't seek by itself, so our own slider restarts it at the chosen time.
+async function playVideo({ href, name, subs = [], share }) {
+  const seq = viewSeq, rel = href.slice(3); // "/f/<share>/<path>" -> "<share>/<path>"
+  $('#view').replaceChildren(el('p', 'Loading…', { style: 'color:#fff' }));
+  const info = await getJSON('/api/probe/' + rel).catch(() => ({}));
+  if (seq !== viewSeq || !$('#viewer').open) return;
+  const conv = info.direct === false;
+  const media = el('video', null, { controls: true, autoplay: true, playsInline: true });
+  media.subs = []; media.off = 0;
+  const now = () => media.off + media.currentTime, dur = () => conv ? info.duration : media.duration;
+  const saved = getPos(href);
+  const resumeAt = saved && saved.t > 30 && (!info.duration || saved.t < info.duration - 60) ? saved.t : 0;
+  const start = t => { media.off = t; media.src = `/stream/${rel}?t=${t.toFixed(1)}`; media.subs.forEach(s => placeCues(s, t)); };
+  if (conv) start(resumeAt);
+  else {
+    media.src = href;
+    media.onloadedmetadata = () => { if (resumeAt && resumeAt < media.duration - 60) media.currentTime = resumeAt; };
+  }
+  if (resumeAt) toast(`Resumed at ${clock(resumeAt)}`);
+  media.onerror = () => toast(conv ? 'Converting this video failed. Try Download.'
+    : info.ffmpeg ? 'This video can’t play here. Try Download.'
+    : 'This video format can’t play in a browser. Download it, or install FFmpeg on the computer running LAN Share to convert it.');
+  subs.forEach((s, i) => addSubtitle(media, s, i === 0));
+  const bar = $('#seekBar');
+  let dragging = false;
+  if (conv) {
+    $('#view').classList.add('conv');
+    $('#seek').hidden = false;
+    bar.max = Math.floor(info.duration);
+    bar.oninput = () => { dragging = true; $('#seekTime').textContent = `${clock(+bar.value)} / ${clock(info.duration)}`; };
+    bar.onchange = () => { dragging = false; start(+bar.value); };
+  }
+  let lastSave = 0;
+  media.ontimeupdate = media.savePos = force => {
+    if (conv && !dragging) { bar.value = now(); $('#seekTime').textContent = `${clock(now())} / ${clock(info.duration)}`; }
+    if ((force !== true && Date.now() - lastSave < 5000) || !dur()) return;
+    lastSave = Date.now();
+    if (now() > dur() - 60) localStorage.removeItem(posKey(href)); // finished
+    else if (now() > 30) localStorage[posKey(href)] = JSON.stringify({ t: now(), d: dur(), href, name, share: share || '', subs, at: Date.now() });
+  };
+  $('#view').replaceChildren(media);
+}
+const closeViewer = () => history.state?.view ? history.back() : $('#viewer').close();
+$('#viewClose').onclick = closeViewer;
+$('#viewer').oncancel = e => { e.preventDefault(); closeViewer(); }; // Esc
+$('#viewer').onclose = () => {
+  releaseMedia();
+  if (!cur) renderContinue(); else if ($('#list').querySelector('.item')) load(); // refresh "stopped at"
+};
+
+function renderContinue() {
+  const list = continueList().slice(0, 6);
+  $('#continue').hidden = !list.length;
+  $('#continueList').replaceChildren(...list.map(p => {
+    const a = el('a', null, { href: '#', className: 'card', onclick: e => { e.preventDefault(); preview([{ href: p.href, name: p.name, k: 'video', subs: p.subs || [], share: p.share }], 0); } });
+    const nb = nameBlock(p.name, `${p.share} · ${clock(p.t)} of ${clock(p.d)}`);
+    nb.append(progressBar(p));
+    const forget = el('button', null, { className: 'icon-btn', ariaLabel: 'Remove ' + p.name + ' from continue watching', onclick: e => { e.preventDefault(); e.stopPropagation(); localStorage.removeItem(posKey(p.href)); renderContinue(); } });
+    forget.append(icon('x'));
+    a.append(tile('video'), nb, forget);
+    return a;
+  }));
+}
+
+// Only the latest load may draw: a slow response for a folder you already left must not overwrite the screen.
+let loadSeq = 0;
+async function load() {
+  const seq = ++loadSeq, stale = () => seq !== loadSeq;
+  try {
+    await render(stale);
+  } catch {
+    if (stale() || !cur) return; // home page: keep the last good list, the poll retries
+    const li = emptyState('x', 'Couldn’t load this folder. The router or device may be busy.');
+    li.append(el('br'), el('button', 'Try again', { className: 'btn', onclick: load, style: 'margin-top:12px' }));
+    $('#list').replaceChildren(li);
+  }
+}
+const getJSON = async url => {
+  const r = await fetch(url, { signal: AbortSignal.timeout(30000) });
+  if (r.status === 404) throw Object.assign(new Error('gone'), { gone: true });
+  if (r.status === 401) showPin();
+  if (!r.ok) throw new Error(r.status);
+  return r.json();
+};
+
+async function render(stale) {
+  $('#homeView').hidden = !!cur;
+  $('#browseView').hidden = !cur;
+  if (!cur) {
+    renderContinue();
+    await settingsReady;
+    const [shares, devices, servers] = await Promise.all([getJSON('/api/shares'), getJSON('/api/devices'), getJSON('/api/servers').catch(() => [])]);
+    if (stale()) return;
+    renderDevices(devices);
+    $('#others').hidden = !servers.length;
+    $('#otherList').replaceChildren(...servers.map(s => {
+      const a = el('a', null, { href: s.url, className: 'card' }); // the server only lists http://<sender's own IP>:<port>
+      a.append(tile('laptop'), nameBlock(s.name, s.url.replace('http://', '')));
+      return a;
+    }));
+    $('#shares').replaceChildren(...shares.map(s => {
+      const a = el('a', null, { href: '#', className: 'card', onclick: e => { e.preventDefault(); go({ ...s, path: '' }); } });
+      a.append(tile(KINDS[s.kind].icon, s.kind === 'device' ? 'dev' : ''), nameBlock(s.name, KINDS[s.kind].label));
+      return a;
+    }));
+    if (!shares.length) $('#shares').replaceChildren(el('p', 'Nothing shared yet. Tap Share to add a folder from this device.', { className: 'lead' }));
+    return;
+  }
+  const crumbs = $('#crumbs');
+  crumbs.replaceChildren(el('button', 'All shares', { onclick: () => go(null) }), icon('chevron'), el('button', cur.name, { onclick: () => go({ ...cur, path: '' }) }));
+  let acc = '';
+  for (const part of cur.path.split('/').filter(Boolean)) {
+    acc += (acc ? '/' : '') + part;
+    const p = acc;
+    crumbs.append(icon('chevron'), el('button', part, { onclick: () => go({ ...cur, path: p }) }));
+  }
+  crumbs.scrollLeft = crumbs.scrollWidth;
+  $('#zip').hidden = cur.kind !== 'disk';
+  $('.search').hidden = cur.kind === 'ftp'; // would need to crawl the whole router drive
+  $('#zip').href = `/zip/${cur.id}?path=${encodeURIComponent(cur.path)}`;
+  $('#upBtn').hidden = !cur.upload;
+
+  const list = $('#list'), q = $('#q').value.trim();
+  $('#viewbar').hidden = !!q;
+  if (q) {
+    const hits = await getJSON(`/api/search/${cur.id}?q=${encodeURIComponent(q)}`);
+    if (stale()) return;
+    list.className = 'list';
+    viewList = [];
+    list.replaceChildren(...hits.map(h => fileRow(h.name, h.size, true)));
+    if (!hits.length) list.replaceChildren(emptyState('search', `No files matching “${q}”`));
+    return;
+  }
+  let items;
+  try {
+    items = await getJSON(`/api/list/${cur.id}?path=${encodeURIComponent(cur.path)}`);
+  } catch (e) {
+    if (!e.gone || stale()) throw e;
+    toast(cur.path ? 'That folder no longer exists.' : 'That share is no longer available.');
+    return go(cur.path ? { ...cur, path: cur.path.split('/').slice(0, -1).join('/') } : null);
+  }
+  if (stale()) return;
+  // a folder of "Title (Year)" folders is a movie library: posters by default
+  const dirs = items.filter(it => it.dir);
+  const movies = dirs.length >= 2 && dirs.filter(d => movieInfo(d.name)).length * 2 >= dirs.length;
+  const grid = VIEW.grid ?? movies;
+  list.className = 'list' + (grid ? ' gallery' : '') + (grid && movies ? ' movies' : '');
+  $('#gridBtn').replaceChildren(icon(grid ? 'list' : 'grid'));
+  $('#gridBtn').ariaLabel = grid ? 'Show as list' : 'Show as grid';
+  $('#sort').value = VIEW.sort; $('#filter').value = VIEW.filter;
+  const cmp = { name: (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }), new: (a, b) => (b.modified || 0) - (a.modified || 0), big: (a, b) => b.size - a.size }[VIEW.sort] || (() => 0);
+  const shown = items.filter(it => it.dir || VIEW.filter === 'all' || FILTERS[VIEW.filter]?.(kind(it.name), it.name))
+    .sort((a, b) => (b.dir - a.dir) || cmp(a, b));
+  viewList = [];
+  list.replaceChildren(...shown.map(it => {
+    const full = (cur.path ? cur.path + '/' : '') + it.name;
+    if (!it.dir) return fileRow(full, it.size, false, items, grid);
+    const li = el('li', null, { className: 'item' }), movie = grid && movieInfo(it.name);
+    const a = el('a', null, { href: '#', onclick: e => { e.preventDefault(); go({ ...cur, path: full }); } });
+    // posters only for movie-looking folders: each one costs a folder listing (and on the router, a connection)
+    const poster = movie && settings.ffmpeg && cur.kind !== 'device' ? `/poster/${cur.id}?path=${encodeURIComponent(full)}` : null;
+    a.append(imgTile(poster, 'folder'), tagged(nameBlock(movie ? movie.title : it.name, movie ? movie.year : 'Folder'), movie?.tags));
+    li.append(a);
+    if (cur.delete) li.append(delBtn(full, true));
+    return li;
+  }));
+  if (!items.length) list.replaceChildren(emptyState('folder', 'This folder is empty'));
+  else if (!shown.length) list.replaceChildren(emptyState('search', 'Nothing of that type here'));
+}
+$('#sort').onchange = e => { VIEW.sort = e.target.value; saveView(); };
+$('#filter').onchange = e => { VIEW.filter = e.target.value; saveView(); };
+$('#gridBtn').onclick = () => { VIEW.grid = !$('#list').classList.contains('gallery'); saveView(); };
+
+let searchTimer;
+$('#q').oninput = () => { clearTimeout(searchTimer); searchTimer = setTimeout(load, 300); };
+
+// ---- toast ----
+let toastTimer;
+function toast(text, progress) {
+  clearTimeout(toastTimer);
+  $('#toast').hidden = false;
+  $('#toastText').textContent = text;
+  $('#toastBar').hidden = progress == null;
+  if (progress != null) $('#toastBar').value = progress;
+  else toastTimer = setTimeout(() => $('#toast').hidden = true, 3500);
+}
+
+// ---- upload into the current folder (server must run with --upload) ----
+function sendFile(url, file, onProgress) { // XHR, because fetch can't report upload progress
+  return new Promise(res => {
+    const x = new XMLHttpRequest();
+    x.open('POST', url);
+    x.upload.onprogress = e => onProgress(e.loaded);
+    x.onload = () => res(x.status < 300);
+    x.onerror = () => res(false);
+    x.send(file);
+  });
+}
+async function sendAll(files, urlFor, verb) {
+  const total = files.reduce((n, f) => n + f.size, 0) || 1;
+  let sent = 0, done = 0, failed = 0;
+  for (const f of files) {
+    const ok = await sendFile(urlFor(f), f, b => toast(`${verb} ${done + failed + 1} of ${files.length} · ${f.name}`, (sent + b) / total));
+    sent += f.size;
+    ok ? done++ : failed++;
+  }
+  return [done, failed];
+}
+async function uploadFiles(files) {
+  if (!files.length || !cur?.upload) return;
+  const [done, failed] = await sendAll(files, f => `/up/${cur.id}/${enc((cur.path ? cur.path + '/' : '') + f.name)}`, 'Uploading');
+  toast(`Uploaded ${done} file${done === 1 ? '' : 's'}` + (failed ? ` · ${failed} failed` : ''));
+  load();
+}
+$('#up').onchange = e => { uploadFiles([...e.target.files]); e.target.value = ''; };
+let dragDepth = 0; // drag & drop on PC
+const canDrop = e => cur?.upload && e.dataTransfer?.types.includes('Files');
+document.ondragenter = e => { if (canDrop(e)) { dragDepth++; document.body.classList.add('dragging'); } };
+document.ondragleave = e => { if (canDrop(e) && --dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('dragging'); } };
+document.ondragover = e => { if (canDrop(e)) e.preventDefault(); };
+document.ondrop = e => {
+  if (!canDrop(e)) return;
+  e.preventDefault(); dragDepth = 0; document.body.classList.remove('dragging');
+  uploadFiles([...e.dataTransfer.files].filter(f => f.size || f.type)); // folders arrive as empty entries; skip them
+};
+
+// ---- shared clipboard ----
+const myName = () => localStorage.dev || (/iPhone|iPad/.test(navigator.userAgent) ? 'iPhone' : /Android/.test(navigator.userAgent) ? 'Android phone' : 'Computer');
+const ago = s => { const d = Date.now() / 1000 - s; return d < 60 ? 'just now' : d < 3600 ? Math.floor(d / 60) + ' min ago' : d < 86400 ? Math.floor(d / 3600) + ' h ago' : new Date(s * 1000).toLocaleDateString(); };
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); }
+  catch { // phones block the clipboard API on plain http:// pages; the old way still works
+    const t = el('textarea', null, { value: text, style: 'position:fixed;opacity:0' });
+    document.body.append(t); t.select(); document.execCommand('copy'); t.remove();
+  }
+  toast('Copied');
+}
+let clipData = [], clipLast = -1, clipSeen = +localStorage.clipSeen || 0;
+async function pollClips() {
+  try {
+    const { url, texts } = await getJSON('/api/text');
+    $('#qrUrl').textContent = url;
+    const newest = texts.at(-1)?.id || 0;
+    if (newest === clipLast && texts.length === clipData.length) return;
+    const fresh = clipLast >= 0 ? texts.filter(t => t.id > clipLast && t.from !== myName()) : [];
+    if (fresh.length && !$('#clipDlg').open) toast(`New note from ${fresh.at(-1).from || 'another device'}`);
+    clipData = texts; clipLast = newest;
+    renderClips();
+  } catch { /* server restarting: next poll retries */ }
+}
+function renderClips() {
+  if ($('#clipDlg').open) { clipSeen = clipLast; localStorage.clipSeen = clipSeen; }
+  const unseen = clipData.filter(t => t.id > clipSeen && t.from !== myName()).length;
+  $('#clipBadge').hidden = !unseen;
+  $('#clipBadge').textContent = unseen;
+  $('#clips').replaceChildren(...clipData.slice().reverse().map(t => {
+    const li = el('li'), meta = el('div', null, { className: 'meta' }), body = el('div', null, { className: 'body' });
+    const copy = el('button', null, { className: 'icon-btn', ariaLabel: 'Copy this note', onclick: () => copyText(t.text) });
+    copy.append(icon('copy'));
+    meta.append(el('span', `${t.from || 'Someone'} · ${ago(t.at)}`), copy);
+    // a note that is just a link becomes clickable; everything else stays plain text
+    if (/^https?:\/\/\S+$/i.test(t.text)) body.append(el('a', t.text, { href: t.text, target: '_blank', rel: 'noopener' }));
+    else body.textContent = t.text;
+    li.append(meta, body);
+    return li;
+  }));
+  if (!clipData.length) $('#clips').replaceChildren(el('li', 'Nothing here yet. Send a link or a note and it shows up on every device.', { className: 'empty' }));
+}
+$('#openClip').onclick = () => { $('#clipDlg').showModal(); renderClips(); };
+$('#clipClose').onclick = () => $('#clipDlg').close();
+$('#clipText').onkeydown = e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) $('#clipForm').requestSubmit(); };
+$('#clipForm').onsubmit = async e => {
+  e.preventDefault();
+  const text = $('#clipText').value;
+  if (!text.trim()) return;
+  const r = await fetch('/api/text', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ from: myName(), text }) }).catch(() => null);
+  if (r?.ok) { $('#clipText').value = ''; pollClips(); } else toast('Couldn’t send the note.');
+};
+$('#clipClear').onclick = async () => {
+  if (!confirm('Clear all notes for every device?')) return;
+  await fetch('/api/text', { method: 'DELETE' }).catch(() => null);
+  pollClips();
+};
+pollClips();
+setInterval(pollClips, 3000);
+
+// ---- send to device (LocalSend-style) ----
+// Every open page is a device. Sender offers files -> receiver accepts -> receiver downloads each file,
+// and the server streams it straight from the sender's page (nothing is stored on the server).
+const deviceKind = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) ? 'phone' : 'computer';
+const wait = ms => new Promise(r => setTimeout(r, ms));
+let myId = null, presence, sendTarget = null;
+const outgoing = {}; // transfer id -> { files, done, to }
+const offers = [];   // incoming offers waiting for an answer
+
+function connectPresence() {
+  presence = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/device?name=${encodeURIComponent(myName())}&kind=${deviceKind}`);
+  presence.onmessage = e => onDeviceMsg(JSON.parse(e.data));
+  presence.onclose = () => { myId = null; setTimeout(connectPresence, 3000); }; // phone slept / server restarted
+}
+function onDeviceMsg(m) {
+  if (m.type === 'hello') { myId = m.id; if (!cur) load(); }
+  else if (m.type === 'offer') { offers.push(m); if (!$('#offerDlg').open) showOffer(); }
+  else if (m.type === 'answer') {
+    const o = outgoing[m.id];
+    if (!o) return;
+    if (m.accept) toast(`${o.to} accepted. Sending…`);
+    else { delete outgoing[m.id]; toast(`${o.to} declined.`); }
+  }
+  else if (m.type === 'pull') sendOne(m);
+}
+
+function renderDevices(devices) {
+  $('#meName').textContent = myName();
+  // kind "server" = the computer running LAN Share: always there, no page needs to be open (pointless from itself)
+  const others = devices.filter(d => d.id !== myId && !(d.kind === 'server' && settings.local));
+  $('#devices').replaceChildren(...others.map(d => {
+    const a = el('a', null, { href: '#', className: 'card device', ariaLabel: `Send files to ${d.name}`, onclick: e => { e.preventDefault(); pickFor(d); } });
+    const hint = el('span', null, { className: 'send-hint' });
+    hint.append(icon('send'));
+    a.append(tile(d.kind === 'phone' ? 'phone' : 'laptop', 'dev'), nameBlock(d.name, d.kind === 'server' ? 'Computer running LAN Share · always on' : d.kind === 'phone' ? 'Phone' : 'Computer'), hint);
+    return a;
+  }));
+  if (!others.length) {
+    const p = el('p', 'No other devices yet. Open this page on another phone or computer (tap Connect for a QR code) and it appears here.', { className: 'lead' });
+    $('#devices').replaceChildren(p);
+  }
+}
+function pickFor(d) {
+  if (myId == null && d.kind !== 'server') return toast('Still connecting, try again in a moment.');
+  sendTarget = d;
+  $('#sendPick').click();
+}
+$('#sendPick').onchange = async e => {
+  const files = [...e.target.files], to = sendTarget;
+  e.target.value = '';
+  if (!files.length || !to) return;
+  if (to.kind === 'server') { // straight into its LAN Share inbox folder, no accept step
+    const [done, failed] = await sendAll(files, f => `/api/inbox/${encodeURIComponent(f.name)}?from=${encodeURIComponent(myName())}`, `Sending to ${to.name}:`);
+    return toast(failed ? `${failed} of ${files.length} failed. Is “accept files” still on?` : `Sent ${done} file${done === 1 ? '' : 's'} to ${to.name}`);
+  }
+  const r = await fetch('/api/send', { method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ from: myId, to: to.id, files: files.map(f => ({ name: f.name, size: f.size })) }) }).catch(() => null);
+  if (!r?.ok) return toast(`Couldn’t reach ${to.name}. Is its page still open?`);
+  const { id } = await r.json();
+  outgoing[id] = { files, done: 0, to: to.name };
+  toast(`Waiting for ${to.name} to accept…`);
+};
+function sendOne(m) { // the receiver asked for file m.i: stream it to the server
+  const o = outgoing[m.id], f = o?.files[m.i];
+  if (!f) return;
+  const x = new XMLHttpRequest();
+  x.open('POST', '/relay/' + m.token);
+  x.upload.onprogress = e => toast(`Sending to ${o.to} · ${f.name}`, e.loaded / (f.size || 1));
+  x.onloadend = () => {
+    if (x.status >= 300 || !x.status) return toast(`Sending ${f.name} failed.`);
+    if (++o.done === o.files.length) { toast(`Sent ${o.files.length} file${o.files.length === 1 ? '' : 's'} to ${o.to}`); delete outgoing[m.id]; }
+  };
+  x.send(f);
+}
+
+function showOffer() {
+  const o = offers[0];
+  if (!o) return;
+  const total = o.files.reduce((n, f) => n + f.size, 0);
+  $('#offerTitle').textContent = `${o.from} wants to send you ${o.files.length} file${o.files.length === 1 ? '' : 's'}`;
+  $('#offerSub').textContent = `${size(total)} in total. Accepted files are saved to this device’s Downloads.`;
+  $('#offerFiles').replaceChildren(...o.files.slice(0, 50).map(f => {
+    const li = el('li'), meta = el('div', null, { className: 'meta' });
+    meta.append(el('span', f.name, { style: 'color:var(--text);word-break:break-all' }), el('span', size(f.size)));
+    li.append(meta);
+    return li;
+  }));
+  if (o.files.length > 50) $('#offerFiles').append(el('li', `and ${o.files.length - 50} more`, { className: 'empty' }));
+  $('#offerDlg').showModal();
+}
+async function answerOffer(accept) {
+  const o = offers.shift();
+  $('#offerDlg').close();
+  const r = await fetch(`/api/send/${o.id}/answer`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ accept }) }).catch(() => null);
+  if (accept && r?.ok) {
+    toast(`Receiving ${o.files.length} file${o.files.length === 1 ? '' : 's'} from ${o.from}. Check your Downloads.`);
+    for (let i = 0; i < o.files.length; i++) {
+      const a = el('a', null, { href: `/api/send/${o.id}/${i}`, download: o.files[i].name });
+      document.body.append(a); a.click(); a.remove();
+      await wait(1200); // browsers drop downloads started in the same instant
+    }
+  } else if (accept) toast(`${o.from} is no longer online.`);
+  showOffer();
+}
+$('#offerYes').onclick = () => answerOffer(true);
+$('#offerNo').onclick = () => answerOffer(false);
+$('#offerDlg').oncancel = e => { e.preventDefault(); answerOffer(false); }; // Esc = decline
+$('#rename').onclick = () => {
+  const n = prompt('Name this device', myName())?.trim();
+  if (!n) return;
+  localStorage.dev = n;
+  $('#dev').value = n;
+  presence.close(); // reconnects under the new name
+  setTimeout(load, 800);
+};
+connectPresence();
+
+// ---- connect another device ----
+$('#openQr').onclick = () => $('#qrDlg').showModal();
+$('#qrClose').onclick = () => $('#qrDlg').close();
+$('#qrCopy').onclick = () => copyText($('#qrUrl').textContent);
+
+// ---- sharing from this browser ----
+$('#dev').value = localStorage.dev || '';
+$('#openShare').onclick = () => $('#shareDlg').showModal();
+$('#shareClose').onclick = () => $('#shareDlg').close();
+
+function share(files, isFolder) {
+  if (!files.length) return;
+  $('#shareDlg').close();
+  const dev = $('#dev').value.trim() || myName();
+  localStorage.dev = dev;
+  const top = isFolder && files[0].webkitRelativePath ? files[0].webkitRelativePath.split('/')[0] : `${files.length} files`;
+  const byPath = {}, sizes = {};
+  for (const f of files) {
+    // folder picks include the folder itself as first segment; the share name already says it
+    const p = isFolder && f.webkitRelativePath ? f.webkitRelativePath.split('/').slice(1).join('/') : f.name;
+    byPath[p] = f; sizes[p] = f.size;
+  }
+  const name = `${dev} · ${top}`;
+  const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?name=${encodeURIComponent(name)}`;
+  let ws, stopped = false;
+  const chip = el('span', null, { className: 'chip' });
+  const stop = el('button', null, { onclick: () => { stopped = true; ws.close(); chip.remove(); if (!cur) load(); }, ariaLabel: 'Stop sharing ' + top, title: 'Stop sharing' });
+  stop.append(icon('x'));
+  chip.append(el('span', null, { className: 'dot' }), `Sharing ${top} · ${files.length} files`, stop);
+  $('#mine').append(chip);
+  const connect = () => {
+    ws = new WebSocket(url);
+    ws.onopen = () => { ws.send(JSON.stringify(sizes)); chip.classList.remove('off'); chip.title = ''; if (!cur) load(); };
+    ws.onmessage = e => {
+      const { id, path } = JSON.parse(e.data);
+      if (byPath[path]) fetch('/relay/' + id, { method: 'POST', body: byPath[path] });
+    };
+    ws.onclose = () => { // screen went off or Wi-Fi blinked: keep trying until Stop is pressed
+      if (stopped) return;
+      chip.classList.add('off'); chip.title = 'Reconnecting…';
+      setTimeout(connect, 3000);
+    };
+  };
+  connect();
+  toast(`Now sharing ${top}`);
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !cur) load(); });
+$('#pickDir').onchange = e => { share([...e.target.files], true); e.target.value = ''; };
+$('#pickFiles').onchange = e => { share([...e.target.files], false); e.target.value = ''; };
+
+// ---- PIN lock: any 401 means this device hasn't entered the PIN yet ----
+function showPin() {
+  if ($('#pinDlg').open) return;
+  $('#pinDlg').showModal();
+  $('#pinIn').focus();
+}
+$('#pinDlg').oncancel = e => e.preventDefault();
+$('#pinForm').onsubmit = async e => {
+  e.preventDefault();
+  const r = await fetch('/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pin: $('#pinIn').value }) }).catch(() => null);
+  if (r?.ok) return location.reload();
+  $('#pinErr').textContent = r ? await r.text() : 'Couldn’t reach the server.';
+  $('#pinIn').select();
+};
+
+// ---- settings: only on the computer running LAN Share ----
+async function api(method, url, body) {
+  const r = await fetch(url, { method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body) }).catch(() => null);
+  if (!r?.ok) { toast(r ? (await r.text()) || 'That didn’t work.' : 'Couldn’t reach the server.'); return null; }
+  return r;
+}
+async function loadSettings() {
+  try { settings = await getJSON('/api/settings'); } catch { return; }
+  $('#openSet').hidden = !settings.local;
+  if ($('#setDlg').open) renderSettings();
+}
+const settingsReady = loadSettings();
+function renderSettings() {
+  const s = settings;
+  $('#setFolders').replaceChildren(...(s.folders || []).map(f => {
+    const li = el('li'), meta = el('div', null, { className: 'meta' });
+    const rm = el('button', null, { className: 'icon-btn', ariaLabel: 'Stop sharing ' + f.name, title: 'Stop sharing', onclick: async () => { await api('DELETE', '/api/folders/' + f.id); loadSettings(); load(); } });
+    rm.append(icon('x'));
+    meta.append(nameBlock(f.name, f.path), rm);
+    li.append(meta);
+    return li;
+  }));
+  if (!s.folders?.length) $('#setFolders').replaceChildren(el('li', 'No folders shared from this computer yet.', { className: 'empty' }));
+  $('#setUpload').checked = s.upload;
+  $('#setInbox').checked = s.inbox;
+  $('#setDelete').checked = s.delete;
+  $('#setInboxDir').textContent = 'Saved to ' + s.inbox_dir;
+  $('#setAutoRow').hidden = !s.windows;
+  $('#setAuto').checked = s.autostart;
+  $('#setPinNote').textContent = s.pin ? 'On. Other devices must enter the PIN once. This computer never needs it.' : 'Off. Anyone on your Wi-Fi can open LAN Share.';
+  $('#setPinOff').hidden = !s.pin;
+  $('#setFfmpeg').textContent = s.ffmpeg ? 'FFmpeg found: every video format plays in the browser, with thumbnails and posters.'
+    : 'FFmpeg not found. To play MKV/AVI/HEVC videos and see thumbnails, install it (winget install ffmpeg) and restart LAN Share.';
+}
+const setOpt = async body => { await api('POST', '/api/settings', body); await loadSettings(); };
+$('#openSet').onclick = () => { renderSettings(); $('#setDlg').showModal(); loadSettings(); };
+$('#setClose').onclick = () => $('#setDlg').close();
+$('#setUpload').onchange = e => setOpt({ upload: e.target.checked });
+$('#setInbox').onchange = e => setOpt({ inbox: e.target.checked });
+$('#setDelete').onchange = e => setOpt({ delete: e.target.checked });
+$('#setAuto').onchange = e => setOpt({ autostart: e.target.checked });
+$('#setPinForm').onsubmit = async e => { e.preventDefault(); await setOpt({ pin: $('#setPin').value }); $('#setPin').value = ''; if (settings.pin) toast('PIN set. Other devices will be asked for it.'); };
+$('#setPinOff').onclick = () => setOpt({ pin: '' });
+async function addFolder(path) {
+  if (!path) toast('Pick a folder in the window that opened on this computer (it may be behind the browser).');
+  const r = await api('POST', '/api/folders', { path });
+  const j = r && await r.json();
+  if (j && !j.cancelled) { toast('Now sharing ' + j.name); $('#setPath').value = ''; }
+  else if (j) $('#toast').hidden = true;
+  loadSettings(); if (!cur) load();
+}
+$('#setPick').onclick = () => addFolder('');
+$('#setPathForm').onsubmit = e => { e.preventDefault(); if ($('#setPath').value.trim()) addFolder($('#setPath').value.trim()); };
+
+load();
+setInterval(() => { if (!cur) load(); }, 4000); // pick up shares from other devices
+</script>
+</body>
+</html>
