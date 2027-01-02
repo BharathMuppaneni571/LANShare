@@ -16,7 +16,9 @@ Sharing without a computer needs LAN Share itself, which is written in Rust. Ins
 rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
 ```
 
-Without Rust, the app builds too, but can only share through a computer.
+It also needs Android's NDK, version 29.0.14206865: in Android Studio, **Tools > SDK Manager > SDK Tools > Show Package Details > NDK (Side by side)**.
+
+Without these, a debug build still works, but can only share through a computer. A release build stops with an error.
 
 ## Parts
 

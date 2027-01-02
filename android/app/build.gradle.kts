@@ -5,20 +5,21 @@ plugins {
     alias(libs.plugins.android.application)
 }
 
-/** Builds LAN Share itself for phones, which needs Rust and Android's NDK. Without Rust the app still works with a computer, only not without one. */
+/** Builds LAN Share itself for phones, which needs Rust and Android's NDK. Without them the app still works with a computer, only not without one, so a release needs them. */
 abstract class BuildServer @Inject constructor(private val exec: ExecOperations) : DefaultTask() {
     @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) abstract val sources: ConfigurableFileCollection
     @get:Input abstract val cargo: Property<String> // empty without Rust
+    @get:Input abstract val required: Property<Boolean>
     @get:Internal abstract val repo: DirectoryProperty
     @get:Internal abstract val ndk: DirectoryProperty
     @get:OutputDirectory abstract val out: DirectoryProperty
 
     @TaskAction fun build() {
         out.get().asFile.run { deleteRecursively(); mkdirs() }
-        if (cargo.get().isEmpty()) return logger.warn("warning: Rust isn't installed, so this app can't share without a computer. See android/README.md")
-        val ndkDir = ndk.orNull?.asFile ?: return logger.warn("warning: NDK isn't installed, so this app can't share without a computer. See android/README.md")
+        if (cargo.get().isEmpty()) return missing("Rust")
+        val ndkDir = ndk.orNull?.asFile ?: return missing("Android's NDK")
         val tools = ndkDir.resolve("toolchains/llvm/prebuilt").listFiles()?.singleOrNull { it.isDirectory }?.resolve("bin")
-            ?: return logger.warn("warning: NDK toolchain not found. See android/README.md")
+            ?: return missing("The NDK's toolchain")
         val end = if (File.separatorChar == '\\') ".cmd" else ""
         for ((abi, target, clang) in listOf(
             Triple("arm64-v8a", "aarch64-linux-android", "aarch64-linux-android26-clang"),
@@ -33,6 +34,12 @@ abstract class BuildServer @Inject constructor(private val exec: ExecOperations)
             // a program, but Android only unpacks and runs files with such a name
             repo.get().asFile.resolve("target/$target/release/lanshare").copyTo(out.get().asFile.resolve("$abi/liblanshare.so"))
         }
+    }
+
+    private fun missing(what: String) {
+        val message = "$what isn't installed, so this app can't share without a computer. See android/README.md"
+        if (required.get()) throw GradleException(message)
+        logger.warn("warning: $message")
     }
 }
 
@@ -72,16 +79,16 @@ androidComponents {
     val rust = System.getenv("PATH").split(File.pathSeparator).plus(System.getProperty("user.home") + "/.cargo/bin")
         .firstNotNullOfOrNull { dir -> listOf("cargo", "cargo.exe").map { File(dir, it) }.find(File::canExecute) }
     val ndkDir = try { sdkComponents.ndkDirectory.orNull } catch (_: Throwable) { null }
-    val server = tasks.register<BuildServer>("buildServer") {
-        repo = rootDir.parentFile
-        if (rust != null && ndkDir != null) {
-            ndk.set(ndkDir)
+    onVariants { variant ->
+        val server = tasks.register<BuildServer>("build${variant.name.replaceFirstChar(Char::uppercase)}Server") {
+            required = variant.buildType == "release"
+            repo = rootDir.parentFile
+            ndkDir?.let { ndk.set(it) }
+            cargo = rust?.path.orEmpty()
+            sources.from(rootDir.parentFile.resolve("src"), rootDir.parentFile.resolve("Cargo.toml"), rootDir.parentFile.resolve("Cargo.lock"), rootDir.parentFile.resolve("build.rs"))
         }
-        cargo = if (ndkDir != null) rust?.path.orEmpty() else ""
-        sources.from(rootDir.parentFile.resolve("src"), rootDir.parentFile.resolve("Cargo.toml"), rootDir.parentFile.resolve("Cargo.lock"), rootDir.parentFile.resolve("build.rs"))
-        out = layout.buildDirectory.dir("server")
+        variant.sources.jniLibs?.addGeneratedSourceDirectory(server, BuildServer::out)
     }
-    onVariants { it.sources.jniLibs?.addGeneratedSourceDirectory(server, BuildServer::out) }
 }
 
 dependencies {
