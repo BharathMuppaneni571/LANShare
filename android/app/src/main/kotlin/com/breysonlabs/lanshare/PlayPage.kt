@@ -215,6 +215,7 @@ class PlayPage(private val a: MainActivity) : Page() {
 }
 
 /** A photo that can be made larger with two fingers or two taps, and swiped away to the next one. */
+@android.annotation.SuppressLint("ViewConstructor") // only made here
 class Zoom(context: Context, private val swiped: (Int) -> Unit) : ImageView(context) {
     private val now = Matrix()
     private var scale = 1f

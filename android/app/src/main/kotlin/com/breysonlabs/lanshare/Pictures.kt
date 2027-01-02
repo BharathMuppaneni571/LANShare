@@ -2,12 +2,12 @@ package com.breysonlabs.lanshare
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Matrix
-import android.media.ExifInterface
+import android.graphics.ImageDecoder
+import android.os.Build
 import android.util.LruCache
 import android.widget.ImageView
-import java.io.ByteArrayInputStream
 import java.io.IOException
+import java.nio.ByteBuffer
 import java.util.Collections
 import java.util.concurrent.LinkedBlockingDeque
 import java.util.concurrent.ThreadPoolExecutor
@@ -39,21 +39,18 @@ object Pictures {
         }
     }
 
-    /** With about `side` pixels at least, the way up that it was taken. Null if it isn't a picture after all. */
-    fun photo(item: Item, side: Int): Bitmap? {
+    /** With about `side` pixels at least. From Android 9 on, also the way up that it was taken. */
+    fun photo(item: Item, side: Int): Bitmap {
         val data = (item.source() ?: throw IOException("nowhere")).open(0).use { it.readBytes() }
+        if (Build.VERSION.SDK_INT >= 28) return ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(data))) { d, about, _ ->
+            d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            d.setTargetSampleSize((minOf(about.size.width, about.size.height) / side).coerceAtLeast(1))
+        }
         val how = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(data, 0, data.size, how)
         how.inSampleSize = 1
         while (minOf(how.outWidth, how.outHeight) / (how.inSampleSize * 2) >= side) how.inSampleSize *= 2
         how.inJustDecodeBounds = false
-        val made = BitmapFactory.decodeByteArray(data, 0, data.size, how) ?: return null
-        val turn = when (try { ExifInterface(ByteArrayInputStream(data)).getAttributeInt(ExifInterface.TAG_ORIENTATION, 0) } catch (_: IOException) { 0 }) {
-            ExifInterface.ORIENTATION_ROTATE_90 -> 90f
-            ExifInterface.ORIENTATION_ROTATE_180 -> 180f
-            ExifInterface.ORIENTATION_ROTATE_270 -> 270f
-            else -> return made
-        }
-        return Bitmap.createBitmap(made, 0, 0, made.width, made.height, Matrix().apply { postRotate(turn) }, true)
+        return BitmapFactory.decodeByteArray(data, 0, data.size, how) ?: throw IOException("that isn't a picture")
     }
 }

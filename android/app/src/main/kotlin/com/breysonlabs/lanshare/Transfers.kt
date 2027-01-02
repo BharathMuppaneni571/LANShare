@@ -54,7 +54,7 @@ class Offer(val server: Server, val id: String, val from: String, val files: Lis
 
 /** Files that come and go. The lists are used on the main thread, the work is done on others. */
 object Transfers {
-    private lateinit var app: Context
+    private lateinit var app: App
     private val workers = Executors.newFixedThreadPool(3)
     var getting = emptyList<Getting>()
         private set
@@ -64,7 +64,7 @@ object Transfers {
         private set
     val going get() = offers.isNotEmpty() || getting.any { it.going } || sending.any { it.going }
 
-    fun start(app: Context) { this.app = app }
+    fun start(app: App) { this.app = app }
 
     // ---- coming ----
 
@@ -306,6 +306,7 @@ object Transfers {
     }
 
     @android.annotation.TargetApi(29)
+    @Suppress("UseRequiresApi") // that one is in a library
     private class InStore(private val app: Context, private val uri: Uri, out: OutputStream) : Target(out) {
         override fun keep(): Uri {
             app.contentResolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)

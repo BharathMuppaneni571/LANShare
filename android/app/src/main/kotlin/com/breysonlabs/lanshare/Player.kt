@@ -30,7 +30,7 @@ class Item(val place: Place, val path: String, val size: Long) {
 
 /** What is open on the player's screen. Music goes on without the screen, also with the window closed. On the main thread only. */
 object Player {
-    private lateinit var app: Context
+    private lateinit var app: App
     private val sound by lazy { app.getSystemService(AudioManager::class.java) }
     private var list = emptyList<Item>()
     private var index = 0
@@ -55,7 +55,7 @@ object Player {
     val length get() = if (ready) (media?.duration ?: 0).coerceAtLeast(0) else 0
     val goesOn get() = item?.song == true && (plays || !ready && !failed)
 
-    fun start(app: Context) { this.app = app }
+    fun start(app: App) { this.app = app }
 
     fun open(all: List<Item>, which: Item) {
         list = all
