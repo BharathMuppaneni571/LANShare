@@ -163,6 +163,7 @@ class MainActivity : Activity() {
 
     /** "Open in the app" on LAN Share's page, which is where its QR code leads. */
     private fun arrived(intent: Intent) {
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return // opened again from the recent apps, which repeats what opened it first
         val at = intent.data?.takeIf { it.scheme == "lanshare" } ?: return
         val url = "http://${at.encodedAuthority}"
         if (Finder.isHome(url)) Hub.pair(url)
@@ -313,7 +314,7 @@ class MainActivity : Activity() {
                 getString(R.string.saved_where), R.string.decline to { Transfers.answer(offer, false) }, R.string.accept to { allowSaving { Transfers.answer(offer, true) } },
             )
             host != null -> card(R.drawable.ic_phone, host, getString(R.string.asks_to_host), emptyList(), getString(R.string.asks_to_host_note), R.string.decline to { Hub.answerHost(false) }, R.string.accept to { Hub.answerHost(true) })
-            pair != null -> card(R.drawable.ic_laptop, pair.name, getString(R.string.pair_moves), emptyList(), getString(R.string.pair_moves_note), R.string.cancel to { Hub.pairAsk = null; Hub.changed() }, R.string.connect to { Hub.pairAsk = null; Hub.pairNow(pair) })
+            pair != null -> card(R.drawable.ic_laptop, pair.name, getString(R.string.pair_moves), emptyList(), getString(R.string.pair_moves_note), R.string.cancel to { Hub.stayHere() }, R.string.connect to { Hub.pairAsk = null; Hub.pairNow(pair) })
             else -> card(R.drawable.ic_laptop, unsafe!!.first, getString(R.string.no_pin_there), emptyList(), getString(R.string.no_pin_there_note), R.string.stay_host to { Hub.stayHost() }, R.string.hand_over to { Hub.unsafe = null; unsafe.second() })
         }
         asked = key to dialog

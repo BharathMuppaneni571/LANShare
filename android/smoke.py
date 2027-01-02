@@ -87,7 +87,10 @@ def show(name):
     sys.stdout.flush()
 
 
-def router():
+gone = set()
+
+
+def router(port=ROUTER):
     """The emulator reaches this computer as the computer itself, which never needs a PIN. This makes it a phone with its own address."""
     def pump(a, b):
         try:
@@ -101,9 +104,12 @@ def router():
             except OSError:
                 pass
 
-    listener = socket.create_server(("127.0.0.1", ROUTER))
+    listener = socket.create_server(("127.0.0.1", port))
     while True:
         phone, _ = listener.accept()
+        if port in gone:  # nothing has this address any more
+            phone.close()
+            continue
         try:
             pc = socket.create_connection(("127.0.0.1", PC), source_address=("192.168.77.3", 0))
         except OSError:  # the computer is off
@@ -652,6 +658,103 @@ with part("another host asks this phone"):
     adb("shell", "input", "keyevent", "KEYCODE_HOME")
     time.sleep(2)
     check("the host stays with the app closed", "liblanshare" in adb("shell", "ps", "-A", "-o", "ARGS"))
+
+with part("closed and opened again"):
+    def start_server(pin):
+        config = json.loads((home / ".config/lanshare/config.json").read_text())
+        (home / ".config/lanshare/config.json").write_text(json.dumps({**config, "pin": pin}))
+        return subprocess.Popen([LANSHARE, "--no-window"], env={**os.environ, "HOME": str(home)}, stdout=subprocess.DEVNULL)
+
+    def stop_server():
+        server.terminate()
+        server.wait()
+
+    def open_app(*how):
+        adb("shell", "am", "start", "-W", *(how or ("-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", "-n", f"{APP}/.MainActivity")))
+
+    def scan(port):
+        open_app("-a", "android.intent.action.VIEW", "-c", "android.intent.category.BROWSABLE", "-d", f"lanshare://10.0.2.2:{port}")
+
+    def home_again(what, seconds=15):
+        began = time.time()
+        find("Movies", seconds)
+        check(f"{what}: connected again after {time.time() - began:.0f} s", not any("doesn't answer" in s[0] for s in screen()))
+
+    stop_server()
+    server = start_server("")
+    adb("shell", "pm", "clear", APP)
+    adb("shell", "pm", "grant", APP, "android.permission.POST_NOTIFICATIONS")
+    scan(ROUTER)
+    tap("See what is shared")
+    home_again("paired")
+    for _ in range(3):
+        back()
+        time.sleep(1)
+        open_app()
+        home_again("closed with back")
+        adb("shell", "input", "keyevent", "KEYCODE_HOME")
+        time.sleep(12)  # by then the old connection counts as old
+        open_app()
+        home_again("closed with the home button")
+        adb("shell", "am", "force-stop", APP)
+        open_app()
+        home_again("swiped away")
+
+    # the computer is off when the app is opened, and comes back
+    adb("shell", "am", "force-stop", APP)
+    stop_server()
+    open_app()
+    find("doesn't answer")
+    server = start_server("")
+    home_again("the computer came back", 20)
+    adb("shell", "am", "force-stop", APP)
+    stop_server()
+    scan(ROUTER)
+    find("doesn't answer")
+    show("14 scanned, but it is off")
+    server = start_server("")
+    find("Paired with", 20)
+    tap("See what is shared")
+    home_again("scanned while it was off")
+
+    # the router gives the computer another address
+    name = json.load(get("/api/settings"))["name"]
+    NEW = ROUTER + 1
+    threading.Thread(target=router, args=(NEW,), daemon=True).start()
+    adb("emu", "redir", "add", "udp:45460:45454")
+
+    def hello():
+        u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        while True:
+            u.sendto(json.dumps({"lanshare": 1, "name": name, "url": f"http://10.0.2.2:{NEW}"}).encode(), ("127.0.0.1", 45460))
+            time.sleep(3)
+
+    adb("shell", "am", "force-stop", APP)
+    gone.add(ROUTER)
+    threading.Thread(target=hello, daemon=True).start()
+    open_app()
+    home_again("another address", 30)
+    adb("shell", "am", "force-stop", APP)
+    open_app()
+    home_again("the new address is remembered")
+
+    # with a PIN it's asked first, since any device can call itself that
+    stop_server()
+    server = start_server("4321")
+    find("asks for its PIN", 30)
+    adb("shell", "input", "text", "4321")
+    tap("OK")
+    home_again("a PIN was set")
+    gone.add(NEW)
+    gone.remove(ROUTER)
+    NEW = ROUTER
+    find("Connect to this one instead?", 40)
+    show("14 another address, with a PIN")
+    tap("Connect")
+    find("asks for its PIN", 30)
+    adb("shell", "input", "text", "4321")
+    tap("OK")
+    home_again("another address, with a PIN")
 
 crash = [l for l in adb("logcat", "-d", "-b", "crash").splitlines() if l.strip() and not l.startswith("-----")]
 print("\n".join(crash[:60]))
