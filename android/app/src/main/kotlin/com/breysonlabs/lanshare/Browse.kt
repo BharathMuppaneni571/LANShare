@@ -208,7 +208,7 @@ class FolderPage(private val a: MainActivity, private val place: Place, private 
             icon.setImageResource(if (e.folder) R.drawable.ic_folder else iconFor(it.type))
             picture.setImageDrawable(null)
             picture.shown = false
-            if (e.folder) picture.tag = null else Pictures.small(it, picture) { picture.shown = true }
+            if (e.folder) Pictures.nothing(picture) else Pictures.small(it, picture) { picture.shown = true }
         }
     }
 

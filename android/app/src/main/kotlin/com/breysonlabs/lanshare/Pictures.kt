@@ -9,6 +9,7 @@ import android.widget.ImageView
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.util.Collections
+import java.util.WeakHashMap
 import java.util.concurrent.LinkedBlockingDeque
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
@@ -18,17 +19,22 @@ object Pictures {
     private val kept = object : LruCache<String, Bitmap>(24 * 1024 * 1024) { override fun sizeOf(key: String, value: Bitmap) = value.byteCount }
     private val none = Collections.synchronizedSet(HashSet<String>())
 
+    /** What each row shows now; rows are used again while a list scrolls. */
+    private val wanted = Collections.synchronizedMap(WeakHashMap<ImageView, String>())
+
     /** What was asked last comes first: that's what is on the screen. */
     private val queue = object : LinkedBlockingDeque<Runnable>() { override fun offer(e: Runnable) = offerFirst(e) }
     private val workers = ThreadPoolExecutor(3, 3, 5, TimeUnit.SECONDS, queue)
 
+    fun nothing(on: ImageView) { wanted.remove(on) }
+
     /** Puts the picture on `to` when it's there, unless that shows something else by then. */
     fun small(item: Item, to: ImageView, shown: () -> Unit) {
-        to.tag = item.key
+        wanted[to] = item.key
         val now = kept[item.key]
         if (now != null) { to.setImageBitmap(now); return shown() }
         if (item.key in none || !item.film && !item.photo) return
-        workers.execute { if (to.tag == item.key) fetch(item) { to.post { if (to.tag == item.key) { to.setImageBitmap(it); shown() } } } } // otherwise it was scrolled past
+        workers.execute { if (wanted[to] == item.key) fetch(item) { Hub.main.post { if (wanted[to] == item.key) { to.setImageBitmap(it); shown() } } } } // otherwise it was scrolled past
     }
 
     private fun fetch(item: Item, done: (Bitmap) -> Unit) {
