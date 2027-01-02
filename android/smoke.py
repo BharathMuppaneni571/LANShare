@@ -5,6 +5,7 @@ files, write notes, share a folder with the phone asleep, and take over as the h
 Usage: smoke.py <the .apk> <the lanshare program> <folder for pictures>
 """
 import base64
+import contextlib
 import hashlib
 import json
 import os
@@ -38,7 +39,8 @@ def adb(*args, text=True):
 def screen():
     """Everything on the screen that has words or can be pressed: (words, x1, y1, x2, y2)."""
     for _ in range(5):
-        adb("shell", "uiautomator", "dump", "/sdcard/ui.xml")
+        adb("shell", "rm", "-f", "/sdcard/ui.xml")
+        said = adb("shell", "uiautomator", "dump", "/sdcard/ui.xml")
         try:
             tree = ET.fromstring(adb("shell", "cat", "/sdcard/ui.xml"))
         except ET.ParseError:  # something was still moving
@@ -50,6 +52,7 @@ def screen():
             if words or n.get("class", "").endswith("EditText"):
                 found.append((words or "(field)", *map(int, re.findall(r"\d+", n.get("bounds")))))
         return found
+    print("no screen:", said.strip(), re.findall(r"mCurrentFocus=.*|mWakefulness=.*", adb("shell", "dumpsys", "window") + adb("shell", "dumpsys", "power")))
     return []
 
 
@@ -245,6 +248,22 @@ def check(what, fine):
         sys.exit("FAILED: " + what)
 
 
+failures = []
+
+
+@contextlib.contextmanager
+def part(name):
+    """One that fails doesn't keep the others from being tried."""
+    print(f"\n######## {name}")
+    try:
+        yield
+    except (SystemExit, Exception) as e:
+        print(f"!!! {name}: {e!r}")
+        failures.append(f"{name}: {e}")
+        adb("shell", "am", "force-stop", APP)
+        adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity")
+
+
 def back():
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
     time.sleep(1)
@@ -277,10 +296,7 @@ inside = {"Old/one.bin": os.urandom(3_000_000), "Old/Older/two #2?.bin": os.uran
 for name, data in inside.items():
     (movies / name).write_bytes(data)
 for _ in range(3):  # the phone films its own screen, which makes a film that it can surely play
-    film = subprocess.Popen(["adb", "shell", "screenrecord", "--time-limit", "8", "/sdcard/film.mp4"])
-    while film.poll() is None:  # only changes are filmed
-        adb("shell", "input", "swipe", "500", "1700", "500", "600", "300")
-        adb("shell", "input", "keyevent", "KEYCODE_HOME")
+    adb("shell", "screenrecord", "--time-limit", "6", "/sdcard/film.mp4")
     subprocess.run(["adb", "pull", "/sdcard/film.mp4", str(movies / "Trip.mp4")], capture_output=True)
     if (movies / "Trip.mp4").exists() and (movies / "Trip.mp4").stat().st_size > 1000:
         break
@@ -333,277 +349,285 @@ find("Work laptop")
 find("Project files")
 show("1 home")
 
-# what others share
-tap("Movies")
-find("Trip.mp4")
-show("2 folder")
-tap("Music")
-find("Evening.wav")
-check("only music", not any(s[0] == "Trip.mp4" for s in screen()))
-tap("All")
-tap("Search in Movies")
-adb("shell", "input", "text", "two")
-find("two #2?.bin")
-show("2 searched")
-adb("shell", "input", "keyevent", "--longpress", *["67"] * 5)
-back()  # the keyboard
-tap("Trip.mp4")
-find("0:02", 30)
-show("3 film")
-check("the film plays", not any("can't play" in s[0] for s in screen()))
-back()
-tap("Evening.wav")
-find("0:03", 30)
-show("3 song")
-adb("shell", "input", "keyevent", "KEYCODE_HOME")
-time.sleep(3)
-check("music goes on with the app closed", "Listening to Evening.wav" in adb("shell", "dumpsys", "notification", "--noredact"))
-adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity")
-back()
-back()
-find("Evening.wav")
-show("1 home with music")
-tap("Stop")
-tap("Movies")
-tap("Beach.png")
-time.sleep(3)
-show("3 photo")
-check("the photo shows", not any("couldn't" in s[0] or "Loading" in s[0] for s in screen()))
-back()
-tap("Download Trip.mp4")
-on_phone("Trip.mp4", (movies / "Trip.mp4").read_bytes())
-tap("Download Movies")
-tap("Download")
-for name, data in inside.items():
-    on_phone("Movies/" + name.replace("?", "_"), data)
-find("Movies")
-show("4 downloads")
-back()
-back()
-tap("Project files")
-tap("Download big.bin")
-on_phone("big.bin", laptop.files["big.bin"])
-back()
+with part("what others share"):
+    # what others share
+    tap("Movies")
+    find("Trip.mp4")
+    show("2 folder")
+    tap("Music")
+    find("Evening.wav")
+    check("only music", not any(s[0] == "Trip.mp4" for s in screen()))
+    tap("All")
+    tap("Search in Movies")
+    adb("shell", "input", "text", "two")
+    find("two #2?.bin")
+    show("2 searched")
+    adb("shell", "input", "keyevent", "--longpress", *["67"] * 5)
+    back()  # the keyboard
+    tap("Trip.mp4")
+    find("0:01", 30)  # nothing moved, so it's a short one
+    show("3 film")
+    check("the film plays", not any("can't play" in s[0] for s in screen()))
+    back()
+    tap("Evening.wav")
+    find("0:03", 30)
+    show("3 song")
+    adb("shell", "input", "keyevent", "KEYCODE_HOME")
+    time.sleep(3)
+    check("music goes on with the app closed", "Listening to Evening.wav" in adb("shell", "dumpsys", "notification", "--noredact"))
+    adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity")
+    back()
+    back()
+    find("Evening.wav")
+    show("1 home with music")
+    tap("Stop")
+    tap("Movies")
+    tap("Beach.png")
+    time.sleep(3)
+    show("3 photo")
+    check("the photo shows", not any("couldn't" in s[0] or "Loading" in s[0] for s in screen()))
+    back()
+    tap("Download Trip.mp4")
+    on_phone("Trip.mp4", (movies / "Trip.mp4").read_bytes())
+    tap("Download Movies")
+    tap("Download")
+    for name, data in inside.items():
+        on_phone("Movies/" + name.replace("?", "_"), data)
+    find("Movies")
+    show("4 downloads")
+    back()
+    back()
+    tap("Project files")
+    tap("Download big.bin")
+    on_phone("big.bin", laptop.files["big.bin"])
+    back()
 
-# files from and to one device
-tap("Send to Work laptop")
-time.sleep(3)
-show("picker for sending")
-tap("Show roots")
-tap("sdk_gphone", 8) if not any("Internal storage" in s[0] for s in screen()) else tap("Internal storage")
-tap("Music")
-tap("Trip")
-tap("Kesariya")
-find("Sent", 30)
-show("5 sent")
-check("the laptop got the song", song in laptop.got.values())
-back()
-body = json.dumps({"from": laptop.id, "to": next(d["id"] for d in json.load(get("/api/devices")) if d["kind"] == "phone"), "files": [{"name": k, "size": len(v)} for k, v in laptop.files.items()]}).encode()
-check("offered", laptop.request("POST", "/api/send", body)[0] == 200)
-find("wants to send you 2 files")
-show("6 receive")
-tap("Accept")
-on_phone("Plan.pdf", laptop.files["Plan.pdf"])
-on_phone("big (1).bin", laptop.files["big.bin"])
+with part("files from and to one device"):
+    # files from and to one device
+    tap("Send to Work laptop")
+    time.sleep(3)
+    show("picker for sending")
+    tap("Show roots")
+    tap("sdk_gphone", 8) if not any("Internal storage" in s[0] for s in screen()) else tap("Internal storage")
+    tap("Music")
+    tap("Trip")
+    tap("Kesariya")
+    find("Sent", 30)
+    show("5 sent")
+    check("the laptop got the song", song in laptop.got.values())
+    back()
+    body = json.dumps({"from": laptop.id, "to": next(d["id"] for d in json.load(get("/api/devices")) if d["kind"] == "phone"), "files": [{"name": k, "size": len(v)} for k, v in laptop.files.items()]}).encode()
+    check("offered", laptop.request("POST", "/api/send", body)[0] == 200)
+    find("wants to send you 2 files")
+    show("6 receive")
+    tap("Accept")
+    on_phone("Plan.pdf", laptop.files["Plan.pdf"])
+    on_phone("big (1).bin", laptop.files["big.bin"])
 
-# notes
-tap("Notes")
-tap("Write a note")
-adb("shell", "input", "text", "Milk,%scurd")
-tap("Send")
-find("Milk, curd")
-check("the note is on the computer", [t["text"] for t in json.load(get("/api/text"))["texts"]] == ["Milk, curd"])
-laptop.request("POST", "/api/text", b'{"from":"Work laptop","text":"https://breysonlabs.in"}')
-find("https://breysonlabs.in")
-back()
-show("7 notes")
-tap("Settings")
-show("8 settings")
+with part("notes"):
+    # notes
+    tap("Notes")
+    tap("Write a note")
+    adb("shell", "input", "text", "Milk,%scurd")
+    tap("Send")
+    find("Milk, curd")
+    check("the note is on the computer", [t["text"] for t in json.load(get("/api/text"))["texts"]] == ["Milk, curd"])
+    laptop.request("POST", "/api/text", b'{"from":"Work laptop","text":"https://breysonlabs.in"}')
+    find("https://breysonlabs.in")
+    back()
+    show("7 notes")
+    tap("Settings")
+    show("8 settings")
 
-tap("Share")
-find("Share from this phone")
-show("2 pick")
-tap("A folder")
-time.sleep(3)
-show("picker")
-tap("Music")
-tap("Trip")
-tap("USE THIS FOLDER")
-tap("ALLOW")
-find("Sharing 1 thing")
-time.sleep(3)
-show("3 sharing")
-(name, share), = shares()
-print(name, share)
-base = f"/f/{share['id']}/"
-listing = json.load(get(f"/api/list/{share['id']}"))
-print(listing)
-
-
-def same(what, port=PC):
-    a = get(base + "Kesariya%20%E0%A4%B9%E0%A4%BF%E0%A4%A8%E0%A5%8D%E0%A4%A6%E0%A5%80.flac", port).read() == song
-    b = get(base + "Day%201/Ooty%20trip.mp4", port, Range="bytes=12345678-22345677").read() == film[12345678:22345678]
-    print(f"{what}: whole song {a}, part of the film {b}")
-    if not (a and b):
-        sys.exit("FAILED")
+with part("sharing, asleep and standing in"):
+    tap("Share")
+    find("Share from this phone")
+    show("2 pick")
+    tap("A folder")
+    time.sleep(3)
+    show("picker")
+    tap("Music")
+    tap("Trip")
+    tap("USE THIS FOLDER")
+    tap("ALLOW")
+    find("Sharing 1 thing")
+    time.sleep(3)
+    show("3 sharing")
+    (name, share), = shares()
+    print(name, share)
+    base = f"/f/{share['id']}/"
+    listing = json.load(get(f"/api/list/{share['id']}"))
+    print(listing)
 
 
-same("screen on")
-slow = get(base + "Day%201/Ooty%20trip.mp4", Range="bytes=0-39999999")
-slow.read(9_000_000)
-time.sleep(2.5)
-show("3 someone watches")
-slow.close()
-print(re.findall(r"android\.(?:title|text|bigText)=[^\n]*|flags=\S*FOREGROUND\S*", adb("shell", "dumpsys", "notification", "--noredact")))
+    def same(what, port=PC):
+        a = get(base + "Kesariya%20%E0%A4%B9%E0%A4%BF%E0%A4%A8%E0%A5%8D%E0%A4%A6%E0%A5%80.flac", port).read() == song
+        b = get(base + "Day%201/Ooty%20trip.mp4", port, Range="bytes=12345678-22345677").read() == film[12345678:22345678]
+        print(f"{what}: whole song {a}, part of the film {b}")
+        if not (a and b):
+            sys.exit("FAILED")
 
-adb("shell", "input", "keyevent", "KEYCODE_HOME")
-adb("shell", "input", "keyevent", "KEYCODE_SLEEP")
-adb("shell", "dumpsys", "battery", "unplug")
-time.sleep(3)
-print(adb("shell", "dumpsys", "deviceidle", "force-idle"))
-time.sleep(20)
-print(adb("shell", "dumpsys", "deviceidle", "get", "deep"))
-same("asleep, with Android's deepest sleep on")
-adb("shell", "dumpsys", "deviceidle", "unforce")
-adb("shell", "dumpsys", "battery", "reset")
-adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
-adb("shell", "wm", "dismiss-keyguard")
-adb("shell", "cmd", "statusbar", "expand-notifications")
-time.sleep(2)
-show("4 notification")
-adb("shell", "cmd", "statusbar", "collapse")
 
-print(json.load(get("/api/text")))
-adb("forward", f"tcp:{ON_PHONE}", "tcp:8080")
-adb("emu", "redir", "add", f"tcp:{AS_GUEST}:8080")
-adb("shell", "input", "keyevent", "KEYCODE_SLEEP")
-server.terminate()
-server.wait()
-began = time.time()
-share = phone_serves()
-print(f"the phone took over after {time.time() - began:.0f} s, with its screen off")
-base = f"/f/{share['id']}/"
-same("from the phone itself", ON_PHONE)
-if json.load(get("/api/settings", ON_PHONE))["inbox"]:
-    sys.exit("FAILED: the phone accepts files")
-print("next", json.load(get("/api/text", ON_PHONE))["next"])
-locked = refused("/api/shares", AS_GUEST)
-login = get("/api/login", AS_GUEST, b'{"pin":"4321"}', **{"Content-Type": "application/json"})
-cookie = login.headers["Set-Cookie"].split(";")[0]
-print("another device without the PIN:", locked, "and with it:", get("/api/shares", AS_GUEST, Cookie=cookie).status)
-if locked != 401:
-    sys.exit("FAILED: the phone doesn't ask for the computer's PIN")
-adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
-adb("shell", "wm", "dismiss-keyguard")
-adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity")
-tap("Home")
-find("this phone took over")
-show("3 the phone took over")
-server = subprocess.Popen([LANSHARE, "--no-window"], env={**os.environ, "HOME": str(home)}, stdout=subprocess.DEVNULL)
-began = time.time()
-while not (found := shares() if time.time() - began > 2 else []):
-    if time.time() - began > 60:
-        show("not back")
-        sys.exit("FAILED: the phone didn't go back to the computer")
+    same("screen on")
+    slow = get(base + "Day%201/Ooty%20trip.mp4", Range="bytes=0-39999999")
+    slow.read(9_000_000)
+    time.sleep(2.5)
+    show("3 someone watches")
+    slow.close()
+    print(re.findall(r"android\.(?:title|text|bigText)=[^\n]*|flags=\S*FOREGROUND\S*", adb("shell", "dumpsys", "notification", "--noredact")))
+
+    adb("shell", "input", "keyevent", "KEYCODE_HOME")
+    adb("shell", "input", "keyevent", "KEYCODE_SLEEP")
+    adb("shell", "dumpsys", "battery", "unplug")
+    time.sleep(3)
+    print(adb("shell", "dumpsys", "deviceidle", "force-idle"))
+    time.sleep(20)
+    print(adb("shell", "dumpsys", "deviceidle", "get", "deep"))
+    same("asleep, with Android's deepest sleep on")
+    adb("shell", "dumpsys", "deviceidle", "unforce")
+    adb("shell", "dumpsys", "battery", "reset")
+    adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
+    adb("shell", "wm", "dismiss-keyguard")
+    adb("shell", "cmd", "statusbar", "expand-notifications")
+    time.sleep(2)
+    show("4 notification")
+    adb("shell", "cmd", "statusbar", "collapse")
+
+    print(json.load(get("/api/text")))
+    adb("forward", f"tcp:{ON_PHONE}", "tcp:8080")
+    adb("emu", "redir", "add", f"tcp:{AS_GUEST}:8080")
+    adb("shell", "input", "keyevent", "KEYCODE_SLEEP")
+    server.terminate()
+    server.wait()
+    began = time.time()
+    share = phone_serves()
+    print(f"the phone took over after {time.time() - began:.0f} s, with its screen off")
+    base = f"/f/{share['id']}/"
+    same("from the phone itself", ON_PHONE)
+    if json.load(get("/api/settings", ON_PHONE))["inbox"]:
+        sys.exit("FAILED: the phone accepts files")
+    print("next", json.load(get("/api/text", ON_PHONE))["next"])
+    locked = refused("/api/shares", AS_GUEST)
+    login = get("/api/login", AS_GUEST, b'{"pin":"4321"}', **{"Content-Type": "application/json"})
+    cookie = login.headers["Set-Cookie"].split(";")[0]
+    print("another device without the PIN:", locked, "and with it:", get("/api/shares", AS_GUEST, Cookie=cookie).status)
+    if locked != 401:
+        sys.exit("FAILED: the phone doesn't ask for the computer's PIN")
+    adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
+    adb("shell", "wm", "dismiss-keyguard")
+    adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity")
+    tap("Home")
+    find("this phone took over")
+    show("3 the phone took over")
+    server = subprocess.Popen([LANSHARE, "--no-window"], env={**os.environ, "HOME": str(home)}, stdout=subprocess.DEVNULL)
+    began = time.time()
+    while not (found := shares() if time.time() - began > 2 else []):
+        if time.time() - began > 60:
+            show("not back")
+            sys.exit("FAILED: the phone didn't go back to the computer")
+        time.sleep(1)
+    print(f"back at the computer after {time.time() - began:.0f} s")
+    (_, share), = found
+    time.sleep(10)  # its own server stays a moment, to tell the others where to go
+    show("3 back at the computer")
+    if "liblanshare" in adb("shell", "ps", "-A", "-o", "ARGS"):
+        sys.exit("FAILED: the phone's own server still runs")
+    tap("Share")
+    base = f"/f/{share['id']}/"
+    same("after the computer came back")
+
+    adb("shell", "cmd", "uimode", "night", "yes")
+    adb("shell", "settings", "put", "system", "font_scale", "1.3")
+    time.sleep(3)
+    show("3 dark and big text")
+    tap("Share")
+    tap("Stop sharing Trip")
+    find("Shared before")
+    show("2 shared before, dark and big text")
+    adb("shell", "settings", "put", "system", "font_scale", "1.0")
+    time.sleep(3)
+    if shares():
+        sys.exit("FAILED: still shared after stopping")
+    adb("shell", "am", "force-stop", APP)
+    adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity")
+    tap("Share")
+    tap("Share Trip")
+    find("Sharing 1 thing")
+    time.sleep(2)
+    (_, share), = shares()
+    base = f"/f/{share['id']}/"
+    same("shared again with one tap after the app was closed")
+
+with part("pairing, and handing over"):
+    # the QR code's button opens the app; then the phone is the host, with a PIN of its own
+    adb("shell", "am", "start", "-W", "-a", "android.intent.action.VIEW", "-c", "android.intent.category.BROWSABLE", "-d", f"lanshare://10.0.2.2:{ROUTER}")
+    find("Paired with")
+    show("11 paired")
+    tap("See what is shared")
+    find("Nearby devices")
+    tap("Settings")
+    tap("PIN")
+    adb("shell", "input", "text", "2468")
+    tap("Save")
+    find("4 digits")
+    tap("Connected to")
+    tap("This phone")
+    tap("Connect")
+    find("Open this address")
+    share = phone_serves()
+    base = f"/f/{share['id']}/"
+    same("with this phone as the host", ON_PHONE)
+    check("it asks for its own PIN", refused("/api/shares", AS_GUEST) == 401)
+    show("1 this phone is the host")
+    other = Laptop("Galaxy S25", AS_GUEST, "127.0.0.1", login(AS_GUEST, "2468"), host=1)
+    guest = Laptop("Galaxy Tab", AS_GUEST, "127.0.0.1", other.cookie)
+    find("Galaxy S25")
+    tap("Who should be the host?")
+    tap("Galaxy S25")
+    show("12 hand over")
+    tap("Hand over to Galaxy S25")
+    check("it's asked", other.wait_for("host"))
+    other.request("POST", "/api/host/answer", b'{"url":null}')
     time.sleep(1)
-print(f"back at the computer after {time.time() - began:.0f} s")
-(_, share), = found
-time.sleep(10)  # its own server stays a moment, to tell the others where to go
-show("3 back at the computer")
-if "liblanshare" in adb("shell", "ps", "-A", "-o", "ARGS"):
-    sys.exit("FAILED: the phone's own server still runs")
-tap("Share")
-base = f"/f/{share['id']}/"
-same("after the computer came back")
-
-adb("shell", "cmd", "uimode", "night", "yes")
-adb("shell", "settings", "put", "system", "font_scale", "1.3")
-time.sleep(3)
-show("3 dark and big text")
-tap("Share")
-tap("Stop sharing Trip")
-find("Shared before")
-show("2 shared before, dark and big text")
-adb("shell", "settings", "put", "system", "font_scale", "1.0")
-time.sleep(3)
-if shares():
-    sys.exit("FAILED: still shared after stopping")
-adb("shell", "am", "force-stop", APP)
-adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity")
-tap("Share")
-tap("Share Trip")
-find("Sharing 1 thing")
-time.sleep(2)
-(_, share), = shares()
-base = f"/f/{share['id']}/"
-same("shared again with one tap after the app was closed")
-
-# the QR code's button opens the app; then the phone is the host, with a PIN of its own
-adb("shell", "am", "start", "-W", "-a", "android.intent.action.VIEW", "-c", "android.intent.category.BROWSABLE", "-d", f"lanshare://10.0.2.2:{ROUTER}")
-find("Paired with")
-show("11 paired")
-tap("See what is shared")
-find("Nearby devices")
-tap("Settings")
-tap("PIN")
-adb("shell", "input", "text", "2468")
-tap("Save")
-find("4 digits")
-tap("Connected to")
-tap("This phone")
-tap("Connect")
-find("Open this address")
-share = phone_serves()
-base = f"/f/{share['id']}/"
-same("with this phone as the host", ON_PHONE)
-check("it asks for its own PIN", refused("/api/shares", AS_GUEST) == 401)
-show("1 this phone is the host")
-other = Laptop("Galaxy S25", AS_GUEST, "127.0.0.1", login(AS_GUEST, "2468"), host=1)
-guest = Laptop("Galaxy Tab", AS_GUEST, "127.0.0.1", other.cookie)
-find("Galaxy S25")
-tap("Who should be the host?")
-tap("Galaxy S25")
-show("12 hand over")
-tap("Hand over to Galaxy S25")
-check("it's asked", other.wait_for("host"))
-other.request("POST", "/api/host/answer", b'{"url":null}')
-time.sleep(1)
-check("still the host after a no", "liblanshare" in adb("shell", "ps", "-A", "-o", "ARGS"))
-tap("Hand over to Galaxy S25")
-time.sleep(1)
-other.request("POST", "/api/host/answer", json.dumps({"url": f"http://10.0.2.2:{ROUTER}"}).encode())  # the computer plays its part
-check("everyone is told", guest.wait_for("moved", 30)["url"] == f"http://10.0.2.2:{ROUTER}")
-end = time.time() + 30
-while not shares() and time.time() < end:
+    check("still the host after a no", "liblanshare" in adb("shell", "ps", "-A", "-o", "ARGS"))
+    tap("Hand over to Galaxy S25")
     time.sleep(1)
-(_, share), = shares()
-base = f"/f/{share['id']}/"
-same("after handing over")
-time.sleep(10)
-check("its own server stopped", "liblanshare" not in adb("shell", "ps", "-A", "-o", "ARGS"))
-show("1 handed over")
+    other.request("POST", "/api/host/answer", json.dumps({"url": f"http://10.0.2.2:{ROUTER}"}).encode())  # the computer plays its part
+    check("everyone is told", guest.wait_for("moved", 30)["url"] == f"http://10.0.2.2:{ROUTER}")
+    end = time.time() + 30
+    while not shares() and time.time() < end:
+        time.sleep(1)
+    (_, share), = shares()
+    base = f"/f/{share['id']}/"
+    same("after handing over")
+    time.sleep(10)
+    check("its own server stopped", "liblanshare" not in adb("shell", "ps", "-A", "-o", "ARGS"))
+    show("1 handed over")
 
-# and the other way round: another host asks this phone
-laptop = Laptop("Work laptop", PC, "192.168.77.4", laptop.cookie)
-time.sleep(2)
-phone = next(d for d in json.load(get("/api/devices")) if d["host"])
-ask = json.dumps({"from": laptop.id, "to": phone["id"]}).encode()
-get("/api/host", PC, ask, **{"Content-Type": "application/json"})
-find("asks this phone to be the host")
-show("12 asked to be the host")
-tap("Accept")
-laptop.wait_for("hosting")
-address = re.search(r"10\.0\.2\.1\d", adb("shell", "ip", "-4", "addr", "show", "wlan0") + adb("shell", "ip", "-4", "addr", "show", "eth0")).group()
-get("/api/moved", PC, json.dumps({"url": f"http://{address}:8080"}).encode(), **{"Content-Type": "application/json"})
-find("Open this address")
-base = f"/f/{phone_serves()['id']}/"
-same("as the host, after it was asked", ON_PHONE)
-adb("shell", "input", "keyevent", "KEYCODE_HOME")
-time.sleep(2)
-check("the host stays with the app closed", "liblanshare" in adb("shell", "ps", "-A", "-o", "ARGS"))
+with part("another host asks this phone"):
+    # and the other way round: another host asks this phone
+    laptop = Laptop("Work laptop", PC, "192.168.77.4", laptop.cookie)
+    time.sleep(2)
+    phone = next(d for d in json.load(get("/api/devices")) if d["host"])
+    ask = json.dumps({"from": laptop.id, "to": phone["id"]}).encode()
+    get("/api/host", PC, ask, **{"Content-Type": "application/json"})
+    find("asks this phone to be the host")
+    show("12 asked to be the host")
+    tap("Accept")
+    laptop.wait_for("hosting")
+    address = re.search(r"10\.0\.2\.1\d", adb("shell", "ip", "-4", "addr", "show", "wlan0") + adb("shell", "ip", "-4", "addr", "show", "eth0")).group()
+    get("/api/moved", PC, json.dumps({"url": f"http://{address}:8080"}).encode(), **{"Content-Type": "application/json"})
+    find("Open this address")
+    base = f"/f/{phone_serves()['id']}/"
+    same("as the host, after it was asked", ON_PHONE)
+    adb("shell", "input", "keyevent", "KEYCODE_HOME")
+    time.sleep(2)
+    check("the host stays with the app closed", "liblanshare" in adb("shell", "ps", "-A", "-o", "ARGS"))
 
 crash = [l for l in adb("logcat", "-d", "-b", "crash").splitlines() if l.strip() and not l.startswith("-----")]
 print("\n".join(crash[:60]))
 if any(APP in l for l in crash):
     sys.exit("FAILED: the app crashed")
+if failures:
+    sys.exit("FAILED:\n" + "\n".join(failures))
 print("\nALL FINE")

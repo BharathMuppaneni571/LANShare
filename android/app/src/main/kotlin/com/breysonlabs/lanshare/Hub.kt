@@ -351,7 +351,7 @@ object Hub {
                     val next = news.next.filter(Finder::isHome)
                     if (standing == null && next != heirs) { heirs = next; store.heirs = next }
                 } else if (now is Shut) {
-                    connect(at!!)
+                    if (Screens.now != Screen.Choose) connect(at!!) // it's being asked there already
                 } else if (!serving || SystemClock.elapsedRealtime() - goneSince > 9000) {
                     there = false
                 }
