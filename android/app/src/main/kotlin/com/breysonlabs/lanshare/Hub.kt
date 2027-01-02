@@ -227,7 +227,27 @@ object Hub {
     private var backTimes = 0
     private var looking = false
 
-    private fun canStandIn() = own.there && rules != null && own.address() != null
+    private var askedRules = 0L
+
+    /** Never with less protection than the computer has. */
+    private fun canStandIn(): Boolean {
+        val now = rules ?: return false
+        return own.there && own.address() != null && !(now.pin && computer?.let { store.pin(it.url) } == null)
+    }
+
+    /** The PIN or the other settings may have changed at the computer since this phone connected. */
+    private fun refreshRules() {
+        val (to, name) = (server ?: return) to store.phone
+        work.execute {
+            val said = to.knock(name)
+            val theirs = if (said == Gate.OPEN) to.rules() else null
+            main.post {
+                if (to !== server || standsIn) return@post
+                if (theirs != null) rules = theirs
+                else if (said != Gate.OPEN && said != Gate.UNREACHABLE) rules = null // it has a new PIN that this phone doesn't know
+            }
+        }
+    }
 
     /** Every few seconds while something is shared: is the computer still there, or there again? */
     private fun look() {
@@ -238,8 +258,10 @@ object Hub {
         val now = SystemClock.elapsedRealtime()
         if (c.isPhone || looking) return
         if (!standsIn) {
-            if (shares.any { it.connected }) goneSince = now
-            else if (now - goneSince > 9000 && canStandIn()) { // long enough for the computer to start LAN Share again, or to change to a new version
+            if (shares.any { it.connected }) {
+                goneSince = now
+                if (now - askedRules > 30_000) { askedRules = now; refreshRules() }
+            } else if (now - goneSince > 9000 && canStandIn()) { // long enough for the computer to start LAN Share again, or to change to a new version
                 standsIn = true
                 backTimes = 0
                 again()

@@ -29,6 +29,12 @@ jobs:
         with:
           path: ~/.android/debug.keystore
           key: debug-keystore
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: rust-android-${{ hashFiles('Cargo.lock') }}
       - run: rustup toolchain install stable --profile minimal --target aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android && rustup default stable
       - name: Check and build
         working-directory: android
