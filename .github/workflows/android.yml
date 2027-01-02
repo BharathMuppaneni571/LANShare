@@ -1,0 +1,100 @@
+# Builds the Android app whenever it changes. The .apk is for trying it on a phone; it isn't signed for the Play Store.
+name: Android app
+
+on:
+  push:
+    branches: [main]
+    paths: ["android/**", ".github/workflows/android.yml"]
+  pull_request:
+    paths: ["android/**", ".github/workflows/android.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      # the key that test builds are signed with; with the same one each time, a new build installs over the one before it
+      - uses: actions/cache@v5
+        with:
+          path: ~/.android/debug.keystore
+          key: debug-keystore
+      - name: Check and build
+        working-directory: android
+        run: ./gradlew --console=plain :app:lintDebug :app:assembleDebug
+      - if: failure()
+        run: cat android/app/build/reports/lint-results-debug.txt || true
+      - run: cp android/app/build/outputs/apk/debug/app-debug.apk lanshare-android.apk
+      - uses: actions/upload-artifact@v7
+        with:
+          path: lanshare-android.apk
+          archive: false
+          if-no-files-found: error
+
+  # the computer's side, for the next job
+  lanshare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          rustup toolchain install stable --profile minimal --target x86_64-unknown-linux-musl && rustup default stable
+          cargo build --locked --target x86_64-unknown-linux-musl
+      - uses: actions/upload-artifact@v7
+        with:
+          name: lanshare
+          path: target/x86_64-unknown-linux-musl/debug/lanshare
+          retention-days: 1
+
+  # on a pretend phone, with the real LAN Share next to it
+  try:
+    needs: [build, lanshare]
+    runs-on: ubuntu-latest
+    env:
+      IMAGE: system-images;android-36;google_apis;x86_64
+      ANDROID_AVD_HOME: /home/runner/.android/avd # avdmanager and the emulator don't agree on it by themselves
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: lanshare
+      - uses: actions/download-artifact@v8
+        with:
+          name: lanshare-android.apk
+      - name: Start the phone
+        run: |
+          sudo chmod 666 /dev/kvm
+          sudo ip address add 192.168.77.3/32 dev lo
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          sdkmanager emulator "$IMAGE" > /dev/null
+          mkdir -p "$ANDROID_AVD_HOME"
+          avdmanager create avd --name phone --package "$IMAGE" --device pixel_7
+          nohup emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
+          for _ in $(seq 90); do
+            [ "$(adb shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" = 1 ] && exit 0
+            kill -0 $! 2> /dev/null || break
+            sleep 2
+          done
+          cat emulator.log
+          exit 1
+      - name: Try the app
+        timeout-minutes: 15
+        run: |
+          chmod +x lanshare
+          python3 android/smoke.py lanshare-android.apk ./lanshare pictures
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: pictures
+          path: pictures
+          if-no-files-found: ignore

@@ -141,7 +141,7 @@ pub fn unescape(s: &str) -> String {
 }
 
 /// What a device is called: as it named itself, or as it was let in, or what its player says.
-fn name_of(s: &AppState, ip: IpAddr, h: &HeaderMap) -> String {
+pub fn name_of(s: &AppState, ip: IpAddr, h: &HeaderMap) -> String {
     if is_local(s, ip) { return "This computer".into() }
     let key = crate::access::key(h);
     let devices = s.devices.lock().unwrap();

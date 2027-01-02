@@ -412,7 +412,7 @@ async fn play(State(s): State<St>, ConnectInfo(addr): ConnectInfo<SocketAddr>, P
         }
         Ok(('p', i)) => {
             let subtitles = s.peers.lock().unwrap().get(&i).is_some_and(|p| p.files.contains_key(&subtitle_of(&path)));
-            (crate::relay_get(&s, i, &path, req.method(), req.headers()).await, subtitles)
+            (crate::relay_get(&s, i, &path, addr.ip(), req.method(), req.headers()).await, subtitles)
         }
         _ => return StatusCode::NOT_FOUND.into_response(),
     };
@@ -468,10 +468,12 @@ mod tests {
         assert!(children(&s, "p7").is_none());
 
         // the phone is asked for just the part that the TV wants
-        let (on_tv, state) = (HeaderMap::from_iter([(header::RANGE, HeaderValue::from_static("bytes=40-"))]), s.clone());
-        let answer = tokio::spawn(async move { crate::relay_get(&state, 5, "Trip/A film.mkv", &axum::http::Method::GET, &on_tv).await });
+        let (on_tv, state) = (HeaderMap::from_iter([(header::RANGE, HeaderValue::from_static("bytes=40-")), (header::USER_AGENT, HeaderValue::from_static("SEC_HHP_TV/1.0"))]), s.clone());
+        let tv = "192.168.0.60".parse().unwrap();
+        let answer = tokio::spawn(async move { crate::relay_get(&state, 5, "Trip/A film.mkv", tv, &axum::http::Method::GET, &on_tv).await });
         let ask: serde_json::Value = serde_json::from_str(&asked.recv().await.unwrap()).unwrap();
         assert_eq!((&ask["path"], &ask["from"], &ask["to"]), (&"Trip/A film.mkv".into(), &40.into(), &100.into()));
+        assert_eq!(ask["by"], "Samsung TV");
         let token = ask["id"].as_str().unwrap().parse().unwrap();
         tokio::spawn(crate::relay(State(s.clone()), Path(token), HeaderMap::new(), Body::from(vec![7u8; 60])));
         let r = answer.await.unwrap();

@@ -2,15 +2,19 @@
 
 use super::Msg;
 use crate::{media, Device, OfferFile, SendReq, St};
-use axum::{body::{Body, Bytes}, extract::{Path as UrlPath, Query, Request, State}, http::{HeaderMap, StatusCode}, Json};
+use axum::{body::{Body, Bytes}, extract::{ConnectInfo, Path as UrlPath, Query, Request, State}, http::{HeaderMap, StatusCode}, Json};
 use eframe::egui::{self, ColorImage};
 use std::{
     collections::HashMap,
+    net::{IpAddr, Ipv4Addr, SocketAddr},
     path::{Path, PathBuf},
     sync::{atomic::{AtomicU64, Ordering}, mpsc::Sender, Arc, Mutex},
     time::Instant,
 };
 use tokio::{io::AsyncReadExt, runtime::Handle, sync::{mpsc, Semaphore}};
+
+/// Requests from the window come from this computer.
+const ME: ConnectInfo<SocketAddr> = ConnectInfo(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0));
 
 #[derive(Clone)]
 pub struct Backend {
@@ -215,7 +219,7 @@ impl Backend {
             let bytes = match b.local(&share, &path) {
                 Some(p) => tokio::fs::read(p).await.ok(),
                 None => {
-                    let res = crate::file(State(b.s.clone()), UrlPath((share, path)), Request::new(Body::empty())).await;
+                    let res = crate::file(State(b.s.clone()), ME, UrlPath((share, path)), Request::new(Body::empty())).await;
                     if res.status().is_success() { axum::body::to_bytes(res.into_body(), 200 << 20).await.ok().map(|b| b.to_vec()) } else { None }
                 }
             };
@@ -243,8 +247,7 @@ impl Backend {
         let b = self.clone();
         self.rt.spawn(async move {
             let name = path.rsplit('/').next().unwrap_or_default().to_string();
-            let me = axum::extract::ConnectInfo(([127, 0, 0, 1], 0).into());
-            match crate::delete_file(State(b.s.clone()), me, UrlPath((share, path))).await {
+            match crate::delete_file(State(b.s.clone()), ME, UrlPath((share, path))).await {
                 Ok(_) => b.toast(format!("Deleted {name}")),
                 Err((_, e)) => b.toast(e),
             }
@@ -293,7 +296,7 @@ impl Backend {
             b.toast(format!("Saving {name}…"));
             let dir = crate::config::inbox_dir();
             let _ = tokio::fs::create_dir_all(&dir).await;
-            let res = crate::file(State(b.s.clone()), UrlPath((share, path)), Request::new(Body::empty())).await;
+            let res = crate::file(State(b.s.clone()), ME, UrlPath((share, path)), Request::new(Body::empty())).await;
             let saved = if res.status().is_success() { crate::save_body(&dir.join(&name), res.into_body()).await.ok() } else { None };
             b.toast(match saved {
                 Some(p) => format!("Saved {} in Downloads", file_name(&p)),
