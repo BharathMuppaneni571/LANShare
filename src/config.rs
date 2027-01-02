@@ -21,6 +21,7 @@ pub struct Config {
     pub approve: bool,     // a new device waits until it's allowed here
     pub allowed: Vec<crate::access::Allowed>,
     pub tv: bool,          // TVs can play from the shared folders; they can't type a PIN
+    pub awake: bool,       // the computer doesn't fall asleep while another device uses it
     pub updates: bool,     // look for a new version now and then
 }
 
@@ -35,7 +36,7 @@ pub enum Theme {
 
 impl Default for Config {
     fn default() -> Self {
-        Self { folders: vec![], ftp: vec![], upload: false, pin: String::new(), port: 8080, inbox: true, delete: false, secret: crate::new_token(), theme: Theme::System, close_quits: false, approve: false, allowed: vec![], tv: false, updates: true }
+        Self { folders: vec![], ftp: vec![], upload: false, pin: String::new(), port: 8080, inbox: true, delete: false, secret: crate::new_token(), theme: Theme::System, close_quits: false, approve: false, allowed: vec![], tv: false, awake: true, updates: true }
     }
 }
 

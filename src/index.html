@@ -326,6 +326,7 @@
     <p class="note" id="setPinNote"></p>
     <form id="setPinForm" class="inline-form"><input type="text" id="setPin" inputmode="numeric" pattern="\d{4,12}" required placeholder="4 to 12 digits" aria-label="New PIN" autocomplete="off"><button class="btn">Set PIN</button><button class="btn" type="button" id="setPinOff">Remove</button></form>
     <label class="toggle"><input type="checkbox" id="setAuto"><span>Start LAN Share with this computer<span class="sub" id="setAutoSub"></span></span></label>
+    <label class="toggle"><input type="checkbox" id="setAwake"><span>Keep this computer awake<span class="sub">While another device watches or downloads. The screen can still turn off.</span></span></label>
     <p class="note" id="setFfmpeg"></p>
     <div class="row-between"><span class="note" id="setVersion"></span><button class="btn" id="setQuit">Quit LAN Share</button></div>
   </div>
@@ -1255,6 +1256,7 @@ function renderSettings() {
   $('#setDelete').checked = s.delete;
   $('#setApprove').checked = s.approve;
   $('#setTv').checked = s.tv;
+  $('#setAwake').checked = s.awake;
   $('#setAllowed').hidden = !s.approve || !s.allowed.length;
   $('#setAllowed').replaceChildren(...s.allowed.map(a => {
     const li = el('li'), meta = el('div', null, { className: 'meta' });
@@ -1280,6 +1282,7 @@ $('#setUpload').onchange = e => setOpt({ upload: e.target.checked });
 $('#setInbox').onchange = e => setOpt({ inbox: e.target.checked });
 $('#setApprove').onchange = e => setOpt({ approve: e.target.checked });
 $('#setTv').onchange = e => setOpt({ tv: e.target.checked });
+$('#setAwake').onchange = e => setOpt({ awake: e.target.checked });
 $('#setDelete').onchange = e => setOpt({ delete: e.target.checked });
 $('#setQuit').onclick = async () => {
   if (confirm('Quit LAN Share? Other devices will lose access until you start it again.') && await api('POST', '/api/settings', { quit: true })) { $('#setDlg').close(); toast('LAN Share has stopped.'); }

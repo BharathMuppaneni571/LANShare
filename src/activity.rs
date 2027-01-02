@@ -89,6 +89,12 @@ pub fn jobs(s: &AppState) -> Vec<Arc<Job>> {
     list.clone()
 }
 
+/// Each job's number, and how many bytes it has moved.
+#[cfg(not(target_os = "android"))]
+pub fn moved(s: &AppState) -> Vec<(u64, u64)> {
+    jobs(s).iter().map(|j| (j.id, j.done.load(Ordering::Relaxed))).collect()
+}
+
 /// Ends it, and keeps that device off that file for a minute.
 pub fn stop(s: &AppState, id: u64) {
     if let Some(j) = s.activity.jobs.lock().unwrap().iter().find(|j| j.id == id) {

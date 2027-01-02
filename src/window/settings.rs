@@ -91,6 +91,8 @@ impl App {
         if row(ui, x, &mut y, w, "Let them upload", "Into your shared folders and the router's drive", cfg.upload) { self.set(SettingsReq { upload: Some(!cfg.upload), ..Default::default() }) }
         if row(ui, x, &mut y, w, "Accept files sent to this computer", "Saved in Downloads, in the LAN Share folder", cfg.inbox) { self.set(SettingsReq { inbox: Some(!cfg.inbox), ..Default::default() }) }
         if row(ui, x, &mut y, w, "Let them delete", bin, cfg.delete) { self.set(SettingsReq { delete: Some(!cfg.delete), ..Default::default() }) }
+        let screen = if cfg!(windows) { "While someone watches or downloads. The screen still turns off, except on some laptops on battery." } else { "While someone watches or downloads. The screen still turns off." };
+        if row(ui, x, &mut y, w, "Keep this computer awake", screen, cfg.awake) { self.set(SettingsReq { awake: Some(!cfg.awake), ..Default::default() }) }
         y
     }
 
