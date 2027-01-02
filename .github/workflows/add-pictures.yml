@@ -1,0 +1,40 @@
+# Runs once, on the owner's yes: puts the 12 Play Store pictures that the emulator took into android/play-store on main.
+name: Add the Play Store pictures
+
+on:
+  push:
+    branches: [android]
+    paths: [".github/workflows/add-pictures.yml"]
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  add:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - uses: actions/download-artifact@v8
+        with:
+          name: play-store-pictures
+          run-id: 53308827573
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/pictures
+      - run: |
+          set -eu
+          [ ! -e android/play-store ] || { echo "the folder is there already"; exit 1; }
+          mkdir android/play-store
+          for n in 01-home 02-folder 03-player 04-downloads 05-send 06-receive 07-notes 08-settings 10-page 11-paired 12-hand-over 13-sharing; do
+            cp "$RUNNER_TEMP/pictures/$n.png" android/play-store/
+          done
+          file android/play-store/*
+          [ "$(file android/play-store/* | grep -c 'PNG image data, 1080 x 1920, 8-bit/color RGB, non-interlaced')" = 12 ]
+          git config user.name "Bharath Muppaneni"
+          git config user.email "muppanenibharath571@gmail.com"
+          git add android/play-store
+          git status --short
+          git commit -m "Android app: screenshots for the Play Store"
+          git push origin HEAD:main
