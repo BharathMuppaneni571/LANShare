@@ -7,6 +7,8 @@
 
 mod access;
 mod activity;
+#[cfg(not(target_os = "android"))] // the app keeps the phone awake
+mod awake;
 mod config;
 mod discover;
 mod dlna;
@@ -121,6 +123,8 @@ struct AppState {
     updates: update::Updates,
     next_id: AtomicU64,
     host_ask: Mutex<Option<(u64, u64)>>, // the phone app that wants to hand over being the host, and the one it asked
+    sending: AtomicU64, // files on their way from one device to another
+    sent: AtomicU64,    // bytes of those, ever
     window: AtomicU64, // the app window's device id, 0 without one; other devices see "this computer" instead
     on_change: Hook,   // tells the app window to redraw
     on_show: Hook,     // brings the app window to the front
@@ -457,6 +461,8 @@ async fn serve(state: St) -> Result<(), String> {
     tokio::spawn(discover::run(state.clone(), computer_name()));
     tokio::spawn(watch_network(state.clone()));
     tokio::spawn(dlna::run(state.clone()));
+    #[cfg(not(target_os = "android"))]
+    awake::start(state.clone());
 
     let url = state.url();
     if let Ok(code) = qrcode::QrCode::new(&url) {
@@ -594,7 +600,7 @@ async fn login(State(s): State<St>, ConnectInfo(addr): ConnectInfo<SocketAddr>, 
 async fn get_settings(State(s): State<St>, ConnectInfo(addr): ConnectInfo<SocketAddr>) -> Json<serde_json::Value> {
     let local = is_local(&s, addr.ip());
     let c = s.cfg.lock().unwrap().clone();
-    let mut v = serde_json::json!({ "local": local, "pin": !c.pin.is_empty(), "upload": c.upload, "inbox": c.inbox, "delete": c.delete, "approve": c.approve, "tv": c.tv, "ffmpeg": media::available(), "name": computer_name() });
+    let mut v = serde_json::json!({ "local": local, "pin": !c.pin.is_empty(), "upload": c.upload, "inbox": c.inbox, "delete": c.delete, "approve": c.approve, "tv": c.tv, "awake": c.awake, "ffmpeg": media::available(), "name": computer_name() });
     if local {
         v["folders"] = s.disk.read().unwrap().iter()
             .map(|d| serde_json::json!({ "id": d.id, "name": d.name, "path": plain(&d.path) }))
@@ -617,6 +623,7 @@ struct SettingsReq {
     delete: Option<bool>,
     approve: Option<bool>,
     tv: Option<bool>,
+    awake: Option<bool>,
     autostart: Option<bool>,
     #[serde(default)]
     quit: bool,
@@ -656,6 +663,7 @@ fn change_settings(s: &AppState, r: SettingsReq) -> Result<(), &'static str> {
     let mut c = s.cfg.lock().unwrap();
     if let Some(v) = r.approve { c.approve = v }
     if let Some(v) = r.tv { c.tv = v }
+    if let Some(v) = r.awake { c.awake = v }
     if let Some(v) = r.upload { c.upload = v }
     if let Some(v) = r.pin { c.pin = v }
     if let Some(v) = r.inbox { c.inbox = v }
@@ -1624,8 +1632,31 @@ async fn send_pull(State(s): State<St>, Path((id, i)): Path<(u64, usize)>) -> Re
         [(header::CONTENT_TYPE, ctype),
          (header::CONTENT_LENGTH, file.size.to_string()),
          (header::CONTENT_DISPOSITION, format!("attachment; filename*=UTF-8''{}", pct(&file.name)))],
-        Body::from_stream(ReceiverStream::new(chunks)),
+        Body::from_stream(Passing::new(s, ReceiverStream::new(chunks))),
     ).into_response()
+}
+
+/// Counts what goes from one device to another by way of this computer.
+struct Passing<T>(St, T);
+
+impl<T> Passing<T> {
+    fn new(s: St, of: T) -> Self {
+        s.sending.fetch_add(1, Ordering::Relaxed);
+        Self(s, of)
+    }
+}
+
+impl<T: futures_util::Stream<Item = Chunk> + Unpin> futures_util::Stream for Passing<T> {
+    type Item = Chunk;
+    fn poll_next(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<Option<Chunk>> {
+        let next = self.1.poll_next_unpin(cx);
+        if let std::task::Poll::Ready(Some(Ok(b))) = &next { self.0.sent.fetch_add(b.len() as u64, Ordering::Relaxed); }
+        next
+    }
+}
+
+impl<T> Drop for Passing<T> {
+    fn drop(&mut self) { self.0.sending.fetch_sub(1, Ordering::Relaxed); }
 }
 
 // ---- the phone app hands over being the host ----

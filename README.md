@@ -77,6 +77,7 @@ Every file is on the [latest release page](https://github.com/BharathMuppaneni57
 - Shows who is watching, downloading or uploading right now, and lets you stop it
 - Updates itself on Windows: it downloads the new version, checks it and restarts. On a Mac it opens the installer for you.
 - Keeps sharing from the tray (the menu bar on a Mac) when you close the window, if you like
+- Keeps the computer awake while someone watches or downloads, also with the screen off
 - Light and dark, following your system or your own choice
 
 **Browse and download**
@@ -267,6 +268,7 @@ Settings can only be changed on the computer running LAN Share, in the app windo
 | PIN lock (4 to 12 digits) | Off |
 | Approve new devices | Off |
 | Watch on TV | Off |
+| Keep this computer awake while it's used | On |
 | Start LAN Share with this computer | Off |
 | When you close the window (app only) | Keep sharing |
 | Appearance (app only) | Same as the system |
@@ -408,6 +410,7 @@ The program is `target/release/lanshare` (`lanshare.exe` on Windows). Run the te
 | `src/discover.rs` | Finding other LAN Share computers |
 | `src/access.rs` | Approving new devices |
 | `src/activity.rs` | What devices are doing right now |
+| `src/awake.rs` | Keeping the computer awake while it's used |
 | `src/resume.rs` | Uploads that carry on after a break |
 | `src/dlna.rs` | Watch on TV |
 | `src/update.rs` | New versions |
