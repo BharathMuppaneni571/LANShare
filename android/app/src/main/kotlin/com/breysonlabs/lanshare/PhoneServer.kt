@@ -13,7 +13,9 @@ import java.net.ServerSocket
  * LAN Share itself, running on this phone: the same program as on a computer, without its window.
  * The app gives it files the same way as it does to a computer, so it never touches them itself.
  */
-class PhoneServer(private val context: Context) {
+class PhoneServer(context: Context) {
+    private val files = context.filesDir
+    private val cache = context.cacheDir
     private val program = File(context.applicationInfo.nativeLibraryDir, "liblanshare.so") // Android lets apps run programs only from there, and only with such a name
     private val multicast = context.getSystemService(WifiManager::class.java).createMulticastLock("lanshare:server").apply { setReferenceCounted(false) } // TVs ask everyone at once
     private var process: Process? = null
@@ -36,8 +38,8 @@ class PhoneServer(private val context: Context) {
         if (running) return
         try {
             process = ProcessBuilder(program.path, "--no-window", "--port", "$port")
-                .apply { environment() += mapOf("HOME" to context.filesDir.path, "TMPDIR" to context.cacheDir.path, "COMPUTERNAME" to name) }
-                .redirectErrorStream(true).redirectOutput(File(context.cacheDir, "server.log")).start()
+                .apply { environment() += mapOf("HOME" to files.path, "TMPDIR" to cache.path, "COMPUTERNAME" to name) }
+                .redirectErrorStream(true).redirectOutput(File(cache, "server.log")).start()
             multicast.acquire()
         } catch (e: IOException) {
             Log.e("LANShare", "the server didn't start", e)
