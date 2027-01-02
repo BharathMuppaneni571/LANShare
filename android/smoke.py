@@ -141,12 +141,12 @@ def phone_serves(seconds=60):
 class Laptop:
     """Another device on a LAN Share: it's in the list of nearby devices, shares files, and takes what it's sent."""
 
-    def __init__(self, name, port, source, cookie="", files=None, host=0):
+    def __init__(self, name, port, source, cookie="", files=None, host=0, kind="computer", share="Project files"):
         self.name, self.port, self.source, self.cookie, self.files, self.host = name, port, source, cookie, files or {}, host
         self.got, self.heard, self.id = {}, [], None
-        self.listen(f"/ws/device?name={urllib.parse.quote(name)}&kind=computer&host={host}", self.device)
+        self.listen(f"/ws/device?name={urllib.parse.quote(name)}&kind={kind}&host={host}", self.device)
         if self.files:
-            path = f"/ws?parts=1&name={urllib.parse.quote(name + ' · Project files')}"
+            path = f"/ws?parts=1&name={urllib.parse.quote(f'{name} · {share}')}"
             self.listen(path, self.wanted, json.dumps({k: len(v) for k, v in self.files.items()}))
 
     def connect(self):

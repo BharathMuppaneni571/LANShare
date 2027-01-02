@@ -28,15 +28,15 @@ object Pictures {
         val now = kept[item.key]
         if (now != null) { to.setImageBitmap(now); return shown() }
         if (item.key in none || !item.film && !item.photo) return
-        workers.execute {
-            if (to.tag != item.key) return@execute // scrolled past
-            val server = Hub.server ?: return@execute
-            val made = server.thumb(item.place, item.path)?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
-                ?: if (item.photo && item.size < 15_000_000) try { photo(item, 160) } catch (_: IOException) { null } else null
-            if (made == null) { none += item.key; return@execute }
-            kept.put(item.key, made)
-            Hub.main.post { if (to.tag == item.key) { to.setImageBitmap(made); shown() } }
-        }
+        workers.execute { if (to.tag == item.key) fetch(item) { to.post { if (to.tag == item.key) { to.setImageBitmap(it); shown() } } } } // otherwise it was scrolled past
+    }
+
+    private fun fetch(item: Item, done: (Bitmap) -> Unit) {
+        val made = Hub.server?.thumb(item.place, item.path)?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+            ?: if (item.photo && item.size < 15_000_000) try { photo(item, 160) } catch (_: IOException) { null } else null
+        if (made == null) { none += item.key; return }
+        kept.put(item.key, made)
+        done(made)
     }
 
     /** With about `side` pixels at least. From Android 9 on, also the way up that it was taken. */
