@@ -91,10 +91,10 @@ m = home / "Movies"
 for name, size in [("Beach day", 2.1e9), ("Forest walk", 7.4e8), ("Goa sunset", 1.8e9), ("Kerala by boat", 3.4e9), ("Night camp", 9.6e8), ("Ooty trip", 4.2e9)]:
     put(m / f"{name}.mp4", int(size), f"{name}.mp4")
 put(m / "Family films/a.mp4", 0, "Goa sunset.mp4")
-for n in ("Goa sunset", "Ooty trip", "Old town", "Beach day", "Night camp", "Forest walk", "Lunch", "Kerala by boat"): put(home / "Photos 2026" / f"{n}.jpg", 0, f"{n}.jpg")
+put(home / "Documents/Concert tickets.pdf", 420_000)
 put(home / "Documents/House plan.pdf", 3_100_000); put(home / "Documents/Evening raga.flac", 42 * MB)
 conf = home / ".config/lanshare"; conf.mkdir(parents=True)
-(conf / "config.json").write_text(json.dumps({"folders": [str(m), str(home / "Photos 2026"), str(home / "Documents")], "pin": "4321", "port": PC}))
+(conf / "config.json").write_text(json.dumps({"folders": [str(m), str(home / "Documents")], "pin": "4321", "port": PC}))
 subprocess.run(["pkill", "-x", "lanshare"])
 time.sleep(1)
 server = subprocess.Popen([LANSHARE, "--no-window"], env={**os.environ, "HOME": str(home), "COMPUTERNAME": "Living room PC"}, stdout=subprocess.DEVNULL)
@@ -103,7 +103,8 @@ time.sleep(1.5)
 cookie = login(PC, "4321", "192.168.77.4")
 films = (SAMPLES / "Ooty trip.mp4").read_bytes()
 tablet = Slow("Tablet", PC, "192.168.77.4", cookie, {"Boat ride.mp4": Big(1900 * MB, films), "Hill road.mp4": Big(1200 * MB, films), "Old fort.mp4": Big(700 * MB, films)}, kind="phone", share="Trip videos")
-laptop = Laptop("Work laptop", PC, "192.168.77.3", cookie, {"Budget.xlsx": os.urandom(80_000), "House plan.pdf": os.urandom(3_100_000), "Meeting notes.docx": os.urandom(46_000)})
+laptop = Laptop("Work laptop", PC, "192.168.77.3", cookie)
+laptop.files = ({"Budget.xlsx": os.urandom(80_000), "House plan.pdf": os.urandom(3_100_000), "Meeting notes.docx": os.urandom(46_000)})
 
 adb("shell", 'mkdir -p "/sdcard/Music/Road trip songs" "/sdcard/Pictures/Trip"')
 songs = "Morning,On the road,Long bridge,Rain,Tea stall,Hill song,Blue hour,Lanterns,River,Night bus,Window seat,Slow train,Old radio,Sunday,Home".split(",")
@@ -137,7 +138,7 @@ with part("sharing"):
         def take(self, path, extra=""):
             s = self.connect(); s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 65536)
             s.sendall(f"GET {path} HTTP/1.1\r\nHost: x\r\nCookie: {self.cookie}\r\n{extra}Connection: close\r\n\r\n".encode())
-            while s.recv(20_000): time.sleep(0.1)
+            while s.recv(150_000): time.sleep(0.1)
     ear1, ear2 = Ear.__new__(Ear), Ear.__new__(Ear)
     for e, src in ((ear1, "192.168.77.4"), (ear2, "192.168.77.3")): e.port, e.source, e.cookie = PC, src, cookie
     threading.Thread(target=listen, args=(ear1, 1), daemon=True).start()
@@ -147,8 +148,7 @@ with part("sharing"):
 
 with part("downloads"):
     # finished and running downloads
-    tap("Home"); tap("Documents"); tap("Download House plan.pdf"); tap("Download Evening raga.flac"); time.sleep(4); back()
-    tap("Photos 2026"); tap("Download Old town.jpg"); time.sleep(2); back()
+    tap("Home"); tap("Documents"); tap("Download House plan.pdf"); tap("Download Evening raga.flac"); tap("Download Concert tickets.pdf"); time.sleep(4); back()
     tap("Trip videos"); tap("Download Boat ride.mp4"); tap("Download Hill road.mp4"); time.sleep(12)
     back()
     shot("01-home")
@@ -164,9 +164,8 @@ with part("films"):
     tap("Videos")
     time.sleep(3)
     shot("02-folder")
-    tap("Ooty trip.mp4"); find("0:14", 40)
-    w = [s for s in screen() if s[0] == "Download"][0]
-    adb("shell", "input", "tap", "200", str(w[2] - 400)); time.sleep(.3)
+    tap("Ooty trip.mp4"); time.sleep(14)
+    adb("shell", "input", "tap", "200", "420"); time.sleep(.5)
     (OUT / "03-player.png").write_bytes(adb("exec-out", "screencap", "-p", text=False))
     show("store player")
     back(); back()
@@ -175,7 +174,12 @@ with part("send and receive"):
     # one device to another
     tap("Send to Tablet"); time.sleep(3)
     show("picker")
-    tap("Show roots"); tap("sdk_gphone"); tap("Pictures"); tap("Trip")
+    if not any(s[0].startswith("sdk_gphone") for s in screen()): tap("Show roots")
+    tap("sdk_gphone"); time.sleep(2)
+    for _ in range(4):
+        if any(s[0] == "Pictures" for s in screen()): break
+        adb("shell", "input", "swipe", "540", "1500", "540", "900", "400"); time.sleep(1)
+    tap("Pictures"); tap("Trip")
     _, x1, y1, x2, y2 = find("Lunch.jpg")
     x, y = str((x1 + x2) // 2), str((y1 + y2) // 2)
     adb("shell", "input", "swipe", x, y, x, y, "900"); time.sleep(1)
@@ -200,7 +204,14 @@ with part("page"):
     # the page that the QR code opens
     adb("shell", "am", "set-debug-app", "--persistent", "com.android.chrome")
     adb("shell", "echo 'chrome --disable-fre --no-default-browser-check --no-first-run' > /data/local/tmp/chrome-command-line")
+    adb("shell", "pm", "grant", "com.android.chrome", "android.permission.POST_NOTIFICATIONS")
     adb("shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", f"http://10.0.2.2:{ROUTER}"); time.sleep(12)
+    if any(s[0] == "No thanks" for s in screen()): tap("No thanks"); time.sleep(3)
+    show("page first")
+    if any(s[0] == "Unlock" for s in screen()):
+        box = next(s for s in screen() if s[0] in ("PIN", "(field)"))
+        adb("shell", "input", "tap", str((box[1] + box[3]) // 2), str((box[2] + box[4]) // 2)); time.sleep(1)
+        adb("shell", "input", "text", "4321"); adb("shell", "input", "keyevent", "KEYCODE_ENTER"); time.sleep(4)
     shot("10-page")
     adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity")
 
@@ -214,7 +225,12 @@ with part("host"):
             u.sendto(json.dumps({"lanshare": 1, "name": "Living room PC", "url": f"http://10.0.2.2:{ROUTER}"}).encode(), ("127.0.0.1", 45454)); time.sleep(3)
     threading.Thread(target=hello, daemon=True).start()
     tap("Settings"); tap("PIN"); adb("shell", "input", "text", "2468"); tap("Save")
-    tap("Connected to"); tap("This phone"); tap("Connect"); find("Open this address"); phone_serves()
+    tap("Connected to"); tap("This phone"); tap("Connect"); find("Open this address")
+    for _ in range(30):
+        try:
+            if refused("/api/shares", AS_GUEST) == 401: break
+        except OSError: pass
+        time.sleep(1)
     c = login(AS_GUEST, "2468")
     t2, l2 = Laptop("Tablet", AS_GUEST, "127.0.0.1", c, host=1, kind="phone"), Laptop("Work laptop", AS_GUEST, "127.0.0.1", c)
     find("Tablet")
