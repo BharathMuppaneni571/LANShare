@@ -41,18 +41,31 @@ jobs:
           archive: false
           if-no-files-found: error
 
+  # the computer's side, for the next job
+  lanshare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          rustup toolchain install stable --profile minimal --target x86_64-unknown-linux-musl && rustup default stable
+          cargo build --locked --target x86_64-unknown-linux-musl
+      - uses: actions/upload-artifact@v7
+        with:
+          name: lanshare
+          path: target/x86_64-unknown-linux-musl/debug/lanshare
+          retention-days: 1
+
   # on a pretend phone, with the real LAN Share next to it
   try:
-    needs: build
+    needs: [build, lanshare]
     runs-on: ubuntu-latest
     env:
       IMAGE: system-images;android-36;google_apis;x86_64
     steps:
       - uses: actions/checkout@v7
-      - name: Build LAN Share
-        run: |
-          rustup toolchain install stable --profile minimal --target x86_64-unknown-linux-musl && rustup default stable
-          cargo build --locked --target x86_64-unknown-linux-musl
+      - uses: actions/download-artifact@v8
+        with:
+          name: lanshare
       - uses: actions/download-artifact@v8
         with:
           name: lanshare-android.apk
@@ -68,7 +81,9 @@ jobs:
           timeout 400 adb wait-for-device shell 'until [ "$(getprop sys.boot_completed)" = 1 ]; do sleep 2; done'
       - name: Try the app
         timeout-minutes: 15
-        run: python3 android/smoke.py "$(find . -name lanshare-android.apk | head -1)" target/x86_64-unknown-linux-musl/debug/lanshare pictures
+        run: |
+          chmod +x lanshare
+          python3 android/smoke.py lanshare-android.apk ./lanshare pictures
       - if: always()
         uses: actions/upload-artifact@v7
         with:
