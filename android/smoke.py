@@ -295,14 +295,6 @@ png(movies / "Beach.png", 640, 400)
 inside = {"Old/one.bin": os.urandom(3_000_000), "Old/Older/two #2?.bin": os.urandom(70_000)}
 for name, data in inside.items():
     (movies / name).write_bytes(data)
-for _ in range(3):  # the phone films its own screen, which makes a film that it can surely play
-    adb("shell", "screenrecord", "--time-limit", "6", "/sdcard/film.mp4")
-    subprocess.run(["adb", "pull", "/sdcard/film.mp4", str(movies / "Trip.mp4")], capture_output=True)
-    if (movies / "Trip.mp4").exists() and (movies / "Trip.mp4").stat().st_size > 1000:
-        break
-    time.sleep(3)
-adb("shell", "rm", "-f", "/sdcard/film.mp4")
-print("film", (movies / "Trip.mp4").stat().st_size)
 (home / ".config/lanshare/config.json").write_text(json.dumps({"folders": [str(movies)], "pin": "4321", "port": PC}))
 server = subprocess.Popen([LANSHARE, "--no-window"], env={**os.environ, "HOME": str(home)}, stdout=subprocess.DEVNULL)
 threading.Thread(target=router, daemon=True).start()
@@ -348,6 +340,18 @@ laptop = Laptop("Work laptop", PC, "192.168.77.4", login(PC, "4321", "192.168.77
 find("Work laptop")
 find("Project files")
 show("1 home")
+
+# the phone films its own screen, which makes a film that it can surely play
+filming = subprocess.Popen(["adb", "shell", "screenrecord", "--time-limit", "9", "/sdcard/film.mp4"])
+time.sleep(1)
+while filming.poll() is None:  # only what moves is filmed
+    for tab in ("410", "670", "930", "150"):
+        adb("shell", "input", "tap", tab, "2250")
+        time.sleep(0.5)
+adb("shell", "input", "tap", "150", "2250")
+subprocess.run(["adb", "pull", "/sdcard/film.mp4", str(movies / "Trip.mp4")], capture_output=True)
+adb("shell", "rm", "-f", "/sdcard/film.mp4")
+print("film", (movies / "Trip.mp4").stat().st_size)
 
 with part("what others share"):
     # what others share
@@ -511,8 +515,8 @@ with part("sharing, asleep and standing in"):
         sys.exit("FAILED: the phone accepts files")
     print("next", json.load(get("/api/text", ON_PHONE))["next"])
     locked = refused("/api/shares", AS_GUEST)
-    login = get("/api/login", AS_GUEST, b'{"pin":"4321"}', **{"Content-Type": "application/json"})
-    cookie = login.headers["Set-Cookie"].split(";")[0]
+    entered = get("/api/login", AS_GUEST, b'{"pin":"4321"}', **{"Content-Type": "application/json"})
+    cookie = entered.headers["Set-Cookie"].split(";")[0]
     print("another device without the PIN:", locked, "and with it:", get("/api/shares", AS_GUEST, Cookie=cookie).status)
     if locked != 401:
         sys.exit("FAILED: the phone doesn't ask for the computer's PIN")

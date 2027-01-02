@@ -60,7 +60,14 @@ def put(path, size, sample=None):
     if size: os.truncate(path, size)
 
 
-adb("shell", "pm", "clear", APP)
+for _ in range(40):  # the storage comes a little after the rest
+    adb("shell", "mkdir", "-p", "/sdcard/Music")
+    if "Music" in adb("shell", "ls", "/sdcard/"): break
+    time.sleep(2)
+adb("shell", "settings", "put", "system", "screen_off_timeout", "1800000")
+adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
+adb("shell", "wm", "dismiss-keyguard")
+print(adb("install", "-r", APK))
 adb("shell", "wm", "size", "1080x1920")
 adb("shell", "wm", "density", "420")
 adb("shell", "cmd", "uimode", "night", "no")
