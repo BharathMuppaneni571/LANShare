@@ -11,6 +11,9 @@ import com.breysonlabs.lanshare.core.Json
 /** Something that was picked: a folder, or one or more files. */
 data class Pick(val title: String, val folder: Boolean, val uris: List<String>, val type: String, val count: Int, val size: Long)
 
+/** A file that was downloaded or received, or a folder, which has no `uri`. */
+data class Got(val name: String, val uri: String?, val type: String, val size: Long, val at: Long)
+
 /** What the app remembers on this phone. */
 class Store(context: Context) : CookieShelf {
     private val prefs: SharedPreferences = context.getSharedPreferences("lanshare", Context.MODE_PRIVATE)
@@ -27,6 +30,56 @@ class Store(context: Context) : CookieShelf {
     /** The computer's PIN, for when this phone stands in for it: then it's asked for here too. */
     fun pin(url: String) = prefs.getString("pin $url", null)
     fun keepPin(url: String, pin: String) = put("pin $url", pin)
+
+    /** For when this phone is the host itself. */
+    var ownPin: String
+        get() = prefs.getString("own pin", null).orEmpty()
+        set(pin) = put("own pin", pin.ifEmpty { null })
+    var ownApprove: Boolean
+        get() = prefs.getBoolean("own approve", false)
+        set(on) = prefs.edit().putBoolean("own approve", on).apply()
+    var ownTv: Boolean
+        get() = prefs.getBoolean("own tv", true)
+        set(on) = prefs.edit().putBoolean("own tv", on).apply()
+
+    /** Can others send files to this phone? */
+    var accepts: Boolean
+        get() = prefs.getBoolean("accepts", true)
+        set(on) = prefs.edit().putBoolean("accepts", on).apply()
+
+    /** Who takes over when the computer goes away, as it said last. */
+    var heirs: List<String>
+        get() = prefs.getString("heirs", null).orEmpty().lines().filter { it.isNotEmpty() }
+        set(list) = put("heirs", list.joinToString("\n").ifEmpty { null })
+
+    /** The newest note that was seen. */
+    var seenNote: Long
+        get() = prefs.getLong("seen note", 0)
+        set(id) = prefs.edit().putLong("seen note", id).apply()
+
+    /** Where a film was stopped, and how long it is, in seconds. The newest last. */
+    private val stops: LinkedHashMap<String, Pair<Long, Long>> by lazy {
+        prefs.getString("stops", null).orEmpty().lines().mapNotNull { line ->
+            val m = Json.read(line) ?: return@mapNotNull null
+            (m["file"] as? String ?: return@mapNotNull null) to ((m["at"] as? Long ?: 0) to (m["of"] as? Long ?: 0))
+        }.toMap(LinkedHashMap())
+    }
+
+    fun stopped(file: String) = stops[file]
+    fun keepStop(file: String, at: Long, of: Long) {
+        stops.remove(file)
+        if (at > 10 && at < of - 20) stops[file] = at to of // the titles at the end don't count
+        while (stops.size > 200) stops.remove(stops.keys.first())
+        put("stops", stops.entries.joinToString("\n") { (k, v) -> Json.write(mapOf("file" to k, "at" to v.first, "of" to v.second)) })
+    }
+
+    /** What came to this phone, the newest first. */
+    var got: List<Got>
+        get() = prefs.getString("got", null).orEmpty().lines().mapNotNull { line ->
+            val m = Json.read(line) ?: return@mapNotNull null
+            Got(m["name"] as? String ?: return@mapNotNull null, m["uri"] as? String, m["type"] as? String ?: "", m["size"] as? Long ?: 0, m["at"] as? Long ?: 0)
+        }
+        set(list) = put("got", list.take(50).joinToString("\n") { Json.write(mapOf("name" to it.name, "uri" to it.uri, "type" to it.type, "size" to it.size, "at" to it.at)) })
 
     /** What was shared before, the newest first. */
     var before: List<Pick>

@@ -26,6 +26,9 @@ object Json {
         null
     }
 
+    /** The objects in an array; empty for anything else. */
+    fun list(text: String): List<Map<String, Any?>> = (read("{\"all\":$text}")?.get("all") as? List<*>).orEmpty().mapNotNull { @Suppress("UNCHECKED_CAST") (it as? Map<String, Any?>) }
+
     private class Reader(val s: String) {
         var i = 0
         var deep = 0

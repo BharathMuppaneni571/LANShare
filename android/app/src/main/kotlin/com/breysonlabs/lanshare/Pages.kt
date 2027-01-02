@@ -1,7 +1,5 @@
 package com.breysonlabs.lanshare
 
-import android.graphics.drawable.ClipDrawable
-import android.graphics.drawable.LayerDrawable
 import android.net.Uri
 import android.text.InputFilter
 import android.text.InputType
@@ -12,6 +10,7 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.TextView
 import com.breysonlabs.lanshare.core.Computer
 import com.breysonlabs.lanshare.core.Finder
 import com.breysonlabs.lanshare.core.Gate
@@ -19,7 +18,7 @@ import com.breysonlabs.lanshare.core.Guest
 import com.breysonlabs.lanshare.core.Use
 
 /** Rows that are made again only when there are others, so a list doesn't flicker or lose the finger on it. */
-private class Rows<T>(val box: LinearLayout, private val make: (T) -> View) {
+class Rows<T>(val box: LinearLayout, private val make: (T) -> View) {
     private var now: List<T>? = null
 
     fun show(list: List<T>) {
@@ -30,7 +29,7 @@ private class Rows<T>(val box: LinearLayout, private val make: (T) -> View) {
     }
 }
 
-private fun iconFor(p: Pick) = when {
+fun iconFor(p: Pick) = when {
     p.folder -> R.drawable.ic_folder
     p.count > 1 -> R.drawable.ic_file
     p.type.startsWith("video/") -> R.drawable.ic_video
@@ -39,9 +38,27 @@ private fun iconFor(p: Pick) = when {
     else -> R.drawable.ic_file
 }
 
+/** For one file, by its type. */
+fun iconFor(type: String) = when {
+    type.startsWith("video/") -> R.drawable.ic_video
+    type.startsWith("audio/") -> R.drawable.ic_audio
+    type.startsWith("image/") -> R.drawable.ic_image
+    else -> R.drawable.ic_file
+}
+
+/** Devices that ask to be let in by this phone. */
+fun guests(a: MainActivity) = Rows<Guest>(a.look.column()) { g ->
+    with(a.look) {
+        val no = button(a.getString(R.string.refuse), false, size = 14, height = 48) { Hub.answer(g, false) }
+        val yes = button(a.getString(R.string.allow), size = 14, height = 48) { Hub.answer(g, true) }
+        ask(a.getString(R.string.wants_in, g.name), row(yes, no.sides(10, 0)).wide().top(12)).top(10)
+    }
+}
+
 /** Finds the computer, and gets let in. */
 class ComputerPage(private val a: MainActivity) : Page() {
     private val look = a.look
+    override val head = if (Hub.computer != null) a.header(a.getString(R.string.connection)) else null
     private val list = Rows<Pair<Computer, Boolean>>(look.column()) { (c, on) -> computer(c, on) }
     private val looking = look.text(a.getString(R.string.looking), 15, strong = true)
     private val note = look.text(a.getString(R.string.looking_note), 14, look.c.muted)
@@ -108,7 +125,7 @@ class ComputerPage(private val a: MainActivity) : Page() {
         pinNote.shown = Hub.pinError != null
         pinNote.say(Hub.pinError.orEmpty())
         val words = when {
-            Hub.busy || c == null -> null
+            Hub.asking || c == null -> null
             Hub.gate == Gate.WAITING -> a.getString(R.string.waiting, c.name)
             Hub.gate == Gate.REFUSED -> a.getString(R.string.refused, c.name)
             Hub.gate == Gate.UNREACHABLE -> a.getString(R.string.unreachable, c.name)
@@ -117,8 +134,8 @@ class ComputerPage(private val a: MainActivity) : Page() {
         said.shown = words != null
         said.say(words.orEmpty())
         said.setTextColor(if (Hub.gate == Gate.WAITING) look.c.warn else look.c.err)
-        (go.getChildAt(0) as android.widget.TextView).say(a.getString(if (Hub.busy) R.string.connecting else R.string.connect))
-        val can = c != null && !Hub.busy && Hub.gate != Gate.WAITING
+        (go.getChildAt(0) as android.widget.TextView).say(a.getString(if (Hub.asking) R.string.connecting else R.string.connect))
+        val can = c != null && !Hub.asking && Hub.gate != Gate.WAITING
         go.isEnabled = can
         go.alpha = if (can) 1f else .4f
     }
@@ -132,6 +149,7 @@ class PickPage(private val a: MainActivity) : Page() {
     private val heading = look.text(a.getString(R.string.shared_before), 15.5, strong = true)
     private val list = Rows<Pick>(look.column(), ::before)
 
+    override val tab = Screen.Pick
     override val body = with(look) {
         column(
             title(a.getString(R.string.pick_title)), text(a.getString(R.string.pick_note), 14, c.muted).top(8),
@@ -150,7 +168,7 @@ class PickPage(private val a: MainActivity) : Page() {
     }
 
     private fun before(p: Pick): View = with(look) {
-        val share = button(a.getString(R.string.share), false, size = 13.5, height = 40) { a.share(p.title, p.folder, p.uris.map(Uri::parse)) }
+        val share = button(a.getString(R.string.share), false, size = 13.5, height = 40) { Hub.share(p.title, p.folder, p.uris.map(Uri::parse)) }
         share.contentDescription = "${a.getString(R.string.share)} ${p.title}"
         item(tile(iconFor(p)), text(p.title, 15.5, strong = true, lines = 1), text(a.about(p), 13, c.muted), share).pad(0, 11).wide()
     }
@@ -168,7 +186,7 @@ class PickPage(private val a: MainActivity) : Page() {
 
 /** What is shared, and who is using it right now. */
 class SharingPage(private val a: MainActivity) : Page() {
-    private class Live(val speed: android.widget.TextView, val share: android.widget.TextView, val bar: ProgressBar, var sent: Long)
+    private class Live(val speed: TextView, val share: TextView, val bar: ProgressBar, var sent: Long)
 
     private val look = a.look
     private val title = look.title("")
@@ -183,31 +201,23 @@ class SharingPage(private val a: MainActivity) : Page() {
             a.startActivity(android.content.Intent.createChooser(send, null))
         }
     }
-    private val guests = Rows<Guest>(look.column(), ::guest)
+    private val guests = guests(a)
     private val nobody = look.text(a.getString(R.string.nobody), 14, look.c.muted)
     private val live = HashMap<Use, Live>()
     private val things = Rows<Shared>(look.column(), ::thing)
     private val uses = Rows<Use>(look.column(), ::use)
     private var measured = 0L
 
+    override val tab = Screen.Pick
     override val body = with(look) {
         column(title, banner.top(14), open, guests.box.wide(), things.box.wide().top(8), text(a.getString(R.string.right_now), 15.5, strong = true).top(28), nobody.top(10), uses.box.wide()).pad(0, 18, 16)
     }
-    override val foot = with(look) { column(button(a.getString(R.string.share_more), icon = R.drawable.ic_plus) { Hub.screen = Screen.PICK; Hub.changed() }.wide()).pad(0, 10, 18) }
+    override val foot = with(look) { column(button(a.getString(R.string.share_more), icon = R.drawable.ic_plus) { Screens.go(Screen.Pick) }.wide()).pad(0, 10, 18) }
 
     private fun thing(s: Shared): View = with(look) {
-        val stop = android.widget.FrameLayout(a).apply {
-            addView(icon(R.drawable.ic_x, c.muted), android.widget.FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
-            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
-        }.tap(99, a.getString(R.string.stop_one, s.pick.title)) { Hub.stop(s) }
+        val stop = press(R.drawable.ic_x, a.getString(R.string.stop_one, s.pick.title)) { Hub.stop(s) }
         item(tile(iconFor(s.pick)), text(s.pick.title, 15.5, strong = true, lines = 1), text(a.about(s.pick), 13, c.muted), stop).pad(14, 14).apply { setPaddingRelative(dp(14), dp(14), dp(6), dp(14)) }
             .wide().top(10).apply { background = shape(c.card, 18) }
-    }
-
-    private fun guest(g: Guest): View = with(look) {
-        val no = button(a.getString(R.string.refuse), false, size = 14, height = 48) { Hub.answer(g, false) }
-        val yes = button(a.getString(R.string.allow), size = 14, height = 48) { Hub.answer(g, true) }
-        column(text(a.getString(R.string.wants_in, g.name), 14.5, c.warn, true), row(yes, no.sides(10, 0)).wide().top(12)).pad(18, 16).wide().top(10).apply { background = shape(c.warnBg, 18) }
     }
 
     private fun use(u: Use): View = with(look) {
@@ -215,14 +225,7 @@ class SharingPage(private val a: MainActivity) : Page() {
         val doing = a.getString(if (!u.plays) R.string.downloading else if (video(u)) R.string.watching else R.string.listening, name)
         val speed = text("", 13, c.muted)
         val share = text("", 13, c.muted)
-        val bar = ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal).apply {
-            max = 1000
-            progressDrawable = LayerDrawable(arrayOf(shape(c.strong, 99), ClipDrawable(shape(c.accent, 99), Gravity.START, ClipDrawable.HORIZONTAL))).apply {
-                setId(0, android.R.id.background)
-                setId(1, android.R.id.progress)
-            }
-            layoutParams = LinearLayout.LayoutParams(-1, dp(5))
-        }
+        val bar = bar()
         live[u] = Live(speed, share, bar, u.sent)
         column(row(text(u.by, 15, strong = true, lines = 1).grow().sides(0, 10), speed).wide(), row(text(doing, 13, c.muted, lines = 1).grow().sides(0, 10), share).wide().top(5), bar.top(11)).pad(18, 15).wide().top(10)
             .apply { background = shape(c.surface, 18, c.strong) }
@@ -234,12 +237,13 @@ class SharingPage(private val a: MainActivity) : Page() {
         val n = Hub.shares.size
         title.say(a.resources.getQuantityString(R.plurals.sharing_title, n, n))
         things.show(Hub.shares)
-        val there = Hub.shares.any { it.connected } || Hub.gate != Gate.UNREACHABLE && Hub.busy
+        val there = Hub.shares.any { it.connected }
         fine.say(
             when {
                 there -> a.getString(R.string.can_lock)
                 Hub.serving -> a.getString(R.string.starting)
-                else -> a.getString(R.string.reconnecting, Hub.computer?.name)
+                Hub.there == null -> a.getString(R.string.connecting)
+                else -> a.getString(R.string.reconnecting, Hub.at?.name)
             },
         )
         fine.setTextColor(if (there) look.c.ok else look.c.warn)

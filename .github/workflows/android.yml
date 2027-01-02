@@ -81,6 +81,7 @@ jobs:
         run: |
           sudo chmod 666 /dev/kvm
           sudo ip address add 192.168.77.3/32 dev lo
+          sudo ip address add 192.168.77.4/32 dev lo
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           sdkmanager emulator "$IMAGE" > /dev/null
@@ -95,7 +96,7 @@ jobs:
           cat emulator.log
           exit 1
       - name: Try the app
-        timeout-minutes: 15
+        timeout-minutes: 25
         run: |
           chmod +x lanshare
           python3 android/smoke.py lanshare-android.apk ./lanshare pictures

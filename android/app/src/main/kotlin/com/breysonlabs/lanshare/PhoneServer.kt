@@ -31,6 +31,9 @@ class PhoneServer(context: Context) {
     /** What others open, or null without a home network. */
     fun address(): String? = home()?.let { "http://$it:$port" }
 
+    /** Is that this phone? It can have more than one address, such as with its hotspot on. */
+    fun mine(url: String) = homes().any { url == "http://$it:$port" }
+
     val running get() = process?.isAlive == true
 
     /** With no folders, and the settings it had last time, such as who was let in. */
@@ -54,12 +57,13 @@ class PhoneServer(context: Context) {
 
     private companion object {
         /** This phone's address on the Wi-Fi, a cable, or its own hotspot; not the one on the mobile network. */
-        fun home(): String? = try {
+        fun home() = homes().firstOrNull()
+        fun homes() = try {
             NetworkInterface.getNetworkInterfaces().toList()
                 .filter { it.isUp && Regex("(wlan|swlan|ap|softap|eth|rndis)\\d*").matches(it.name) }
-                .flatMap { it.inetAddresses.toList() }.firstOrNull { it is Inet4Address && it.isSiteLocalAddress }?.hostAddress
+                .flatMap { it.inetAddresses.toList() }.filter { it is Inet4Address && it.isSiteLocalAddress }.mapNotNull { it.hostAddress }
         } catch (_: IOException) {
-            null
+            emptyList()
         }
     }
 }
