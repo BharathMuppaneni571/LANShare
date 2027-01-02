@@ -767,6 +767,7 @@ with part("closed and opened again"):
     find("asks for its PIN", 30)
     adb("shell", "input", "text", "4321")
     tap("OK")
+    tap("See what is shared")
     home_again("another address, with a PIN")
 
 crash = [l for l in adb("logcat", "-d", "-b", "crash").splitlines() if l.strip() and not l.startswith("-----")]
