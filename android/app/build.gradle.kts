@@ -4,7 +4,7 @@ plugins {
 
 android {
     namespace = "com.breysonlabs.lanshare"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.breysonlabs.lanshare"
@@ -16,7 +16,7 @@ android {
         versionCode = version.drop(1).fold(0) { n, part -> n * 1000 + part.toInt() }
     }
 
-    sourceSets["main"].assets.srcDir("../../assets/fonts") // Inter, which the computer's app uses too
+    sourceSets["main"].assets.directories += "../../assets/fonts" // Inter, which the computer's app uses too
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -25,7 +25,6 @@ android {
 
     lint {
         warningsAsErrors = true
-        textReport = true
         disable += listOf("OldTargetApi", "GradleDependency", "AndroidGradlePluginVersion", "NewerVersionAvailable") // new versions come out all the time
     }
 }
