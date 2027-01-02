@@ -365,9 +365,12 @@ with part("what others share"):
     adb("shell", "input", "keyevent", "--longpress", *["67"] * 5)
     back()  # the keyboard
     tap("Trip.mp4")
-    time.sleep(6)
     show("3 film")
-    check("the film plays", any(re.fullmatch(r"0:0[1-9]", s[0]) for s in screen()))  # nothing moved while it was made, so it's a short one
+    for _ in range(10):  # the controls go away while it plays, and are back at its end
+        if played := any(re.fullmatch(r"0:0[1-9]", s[0]) for s in screen()):
+            break
+        time.sleep(1)
+    check("the film plays", played)
     back()
     tap("Evening.wav")
     find("0:03", 30)

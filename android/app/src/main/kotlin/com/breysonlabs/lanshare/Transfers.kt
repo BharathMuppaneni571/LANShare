@@ -217,15 +217,35 @@ object Transfers {
         sending = listOf(s) + sending.filter { it.going || it.to != to }
         Hub.changed()
         if (to.id == 0L) return workers.execute { toComputer(s) }
-        val (server, me) = Hub.server to Hub.myId
         Hub.work.execute {
             try {
-                s.id = server!!.offer(me ?: throw IOException("not connected yet"), to, files)
+                val me = me(s)
+                s.id = (Hub.server ?: throw IOException("nowhere")).offer(me, to, files)
+                Hub.main.post { early.toList().also { early.clear() }.forEach { (from, m) -> if (m["type"] == "answer") answered(from, m) else pulled(from, m) } }
             } catch (_: IOException) {
                 s.state = State.FAILED
             }
             Hub.changed()
         }
+    }
+
+    /** While a file was picked, another app was open and this phone wasn't there for the others: it takes a moment to be back. */
+    private fun me(s: Sending): Long {
+        repeat(75) {
+            Hub.myId?.let { return it }
+            if (!s.going) throw IOException("stopped")
+            Thread.sleep(200)
+        }
+        throw IOException("not connected")
+    }
+
+    /** What the other device said before the computer told this phone the number of what it sends. */
+    private val early = ArrayList<Pair<Server, Map<String, Any?>>>()
+
+    private fun of(from: Server, m: Map<String, Any?>): Sending? {
+        sending.find { it.id != null && it.id == m["id"] }?.let { return it }
+        if (sending.any { it.id == null && it.going && it.to.id != 0L }) early += from to m
+        return null
     }
 
     /** The computer puts them in its own Downloads, without asking. */
@@ -255,14 +275,14 @@ object Transfers {
         Hub.changed()
     }
 
-    fun answered(m: Map<String, Any?>) {
-        val s = sending.find { it.id == m["id"] } ?: return
+    fun answered(from: Server, m: Map<String, Any?>) {
+        val s = of(from, m) ?: return
         s.state = if (m["accept"] == true) State.GOING else State.DECLINED
     }
 
     /** The other device wants file `i` now. */
     fun pulled(from: Server, m: Map<String, Any?>) {
-        val s = sending.find { it.id == m["id"] && it.going } ?: return
+        val s = of(from, m)?.takeIf { it.going } ?: return
         val (i, token) = (m["i"] as? Long ?: return).toInt() to (m["token"] as? String ?: return)
         val file = s.files.getOrNull(i)?.second ?: return
         Hub.work.execute {

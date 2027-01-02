@@ -374,7 +374,7 @@ object Hub {
         if (from !== server && !(becoming && m["type"] == "moved")) return
         when (m["type"]) {
             "offer" -> Transfers.offered(from, m)
-            "answer" -> Transfers.answered(m)
+            "answer" -> Transfers.answered(from, m)
             "pull" -> Transfers.pulled(from, m)
             "host" -> if (own.there && !serving) hostAsk = m["from"] as? String ?: return
             "hosting" -> (m["url"] as? String).let { url ->

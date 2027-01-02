@@ -170,7 +170,7 @@ class PlayPage(private val a: MainActivity) : Page() {
         surface.shown = i.film
         photo.shown = i.photo
         note.shown = i.song
-        if (!moving) controls.shown = false else if (i.song || !Player.ready) controls.shown = true
+        if (!moving) controls.shown = false else if (i.song || !Player.plays) controls.shown = true
         stage.setBackgroundColor(if (i.song && !full) look.c.soft else Color.BLACK)
         (play.getChildAt(0) as ImageView).setImageResource(if (Player.plays) R.drawable.ic_pause else R.drawable.ic_play)
         play.contentDescription = a.getString(if (Player.plays) R.string.pause else R.string.play)
