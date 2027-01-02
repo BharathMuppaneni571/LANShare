@@ -64,6 +64,7 @@ class ComputerPage(private val a: MainActivity) : Page() {
     private val note = look.text(a.getString(R.string.looking_note), 14, look.c.muted)
     private val pinNote = look.text("", 13, look.c.err, true)
     private val said = look.text("", 14, look.c.muted)
+    private var asked = false
     private val pin = EditText(a).apply {
         inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
         filters = arrayOf(InputFilter.LengthFilter(12))
@@ -120,7 +121,8 @@ class ComputerPage(private val a: MainActivity) : Page() {
         list.box.shown = all.isNotEmpty()
         empty.shown = Hub.nearby.isEmpty() && (c == null || c.isPhone || Hub.gate == Gate.UNREACHABLE)
         val asks = Hub.gate == Gate.ASKS_PIN
-        if (asks && !pinBox.shown) pin.post { pin.requestFocus() }
+        if (asks && !asked) pin.post { pin.requestFocus() }
+        asked = asks
         pinBox.shown = asks
         pinNote.shown = Hub.pinError != null
         pinNote.say(Hub.pinError.orEmpty())
