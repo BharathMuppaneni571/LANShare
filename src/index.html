@@ -37,7 +37,8 @@
   #awake { max-width: 1040px; margin: 0 auto; padding: 0 16px 10px; display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: none; color: var(--muted); font: inherit; font-size: .85rem; text-align: left; }
   #awake.off { color: var(--danger); cursor: pointer; }
   #awake svg { width: 16px; height: 16px; flex: none; }
-  .app-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 14px 16px; margin-bottom: 24px; border-radius: 18px; background: var(--soft); }
+  .app-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; position: relative; padding: 14px 56px 14px 16px; margin-bottom: 24px; border-radius: 18px; background: var(--soft); }
+  #appBarClose { position: absolute; top: 10px; right: 8px; }
   .app-bar > span:nth-child(2) { flex: 1; min-width: 150px; }
   .app-bar .sub { display: block; }
   .open-app[hidden], .app-bar[hidden] { display: none; }
