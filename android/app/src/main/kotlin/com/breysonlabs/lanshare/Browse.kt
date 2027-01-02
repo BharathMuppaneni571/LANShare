@@ -44,7 +44,7 @@ class FolderPage(private val a: MainActivity, private val place: Place, private 
     /** Names in here, or paths from the share's start when they were searched for. */
     private var all: List<Entry>? = null
     private var found = false
-    private var shown = emptyList<Entry>()
+    private var sifted = emptyList<Entry>()
     private var kind = Kind.ALL
     private var trouble: String? = null
     private var turn = 0
@@ -61,16 +61,16 @@ class FolderPage(private val a: MainActivity, private val place: Place, private 
             }
         })
     }
-    private val load = Runnable { load() }
+    private val load: Runnable = Runnable { load() }
     private val chips = look.row()
     private val message = look.text("", 14, look.c.muted).apply { gravity = Gravity.CENTER }
     private val again = look.button(a.getString(R.string.try_again), false, size = 14, height = 46) { load() }
 
     private val rows = object : BaseAdapter() {
-        override fun getCount() = shown.size
-        override fun getItem(position: Int) = shown[position]
+        override fun getCount() = sifted.size
+        override fun getItem(position: Int) = sifted[position]
         override fun getItemId(position: Int) = position.toLong()
-        override fun getView(position: Int, old: View?, parent: ViewGroup) = ((old?.tag as? Row) ?: Row()).also { it.show(shown[position]) }.view
+        override fun getView(position: Int, old: View?, parent: ViewGroup) = ((old?.tag as? Row) ?: Row()).also { it.show(sifted[position]) }.view
     }
     private val list = ListView(a).apply {
         divider = null
@@ -78,7 +78,7 @@ class FolderPage(private val a: MainActivity, private val place: Place, private 
         isVerticalScrollBarEnabled = false
         isFastScrollEnabled = true
         adapter = rows
-        setOnItemClickListener { _, _, i, _ -> open(shown[i]) }
+        setOnItemClickListener { _, _, i, _ -> open(sifted[i]) }
     }
 
     override val body = with(look) {
@@ -96,7 +96,7 @@ class FolderPage(private val a: MainActivity, private val place: Place, private 
         load()
     }
 
-    private fun chips() = with(look) {
+    private fun chips(): Unit = with(look) {
         chips.removeAllViews()
         for (k in Kind.entries) {
             val on = k == kind
@@ -134,7 +134,7 @@ class FolderPage(private val a: MainActivity, private val place: Place, private 
 
     private fun sift() {
         val types = Kind.entries.mapNotNull { it.type }.filter { it.isNotEmpty() }
-        shown = all.orEmpty().filter { e ->
+        sifted = all.orEmpty().filter { e ->
             e.folder && !found || when (val t = kind.type) {
                 null -> true
                 "" -> types.none { typeOf(e.name).startsWith(it) }
@@ -149,7 +149,7 @@ class FolderPage(private val a: MainActivity, private val place: Place, private 
         val n = all?.count { !it.folder } ?: 0
         val where = place.by?.let { a.getString(R.string.from, it) } ?: a.getString(R.string.on, Hub.at?.name)
         about.say(if (all == null || n == 0) where else "$where · ${a.resources.getQuantityString(R.plurals.files_count, n, count(n))}")
-        val text = trouble ?: if (all == null) a.getString(R.string.looking_up) else if (shown.isEmpty()) a.getString(if (found) R.string.nothing_found else R.string.empty_here) else null
+        val text = trouble ?: if (all == null) a.getString(R.string.looking_up) else if (sifted.isEmpty()) a.getString(if (found) R.string.nothing_found else R.string.empty_here) else null
         message.shown = text != null
         again.shown = trouble != null
         list.shown = text == null
@@ -163,7 +163,7 @@ class FolderPage(private val a: MainActivity, private val place: Place, private 
         if (e.folder) return Screens.go(Screen.Folder(place, pathOf(e)))
         val it = itemOf(e)
         if (!it.film && !it.song && !it.photo) return Lent.open(a, it)
-        val same = shown.filter { o -> !o.folder && typeOf(o.name).substringBefore('/') == it.type.substringBefore('/') }
+        val same = sifted.filter { o -> !o.folder && typeOf(o.name).substringBefore('/') == it.type.substringBefore('/') }
         val list = same.map(::itemOf)
         Player.open(list, list[same.indexOf(e)])
         Screens.go(Screen.Play)
