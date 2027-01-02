@@ -256,7 +256,7 @@
       <label class="choice"><span class="tile" data-i="folder"></span><b>A folder</b><span class="sub">Everything inside it</span><input type="file" id="pickDir" webkitdirectory multiple></label>
       <label class="choice"><span class="tile" data-i="file"></span><b>Files</b><span class="sub">Pick one or more</span><input type="file" id="pickFiles" multiple></label>
     </div>
-    <p class="note">Keep this page open with the screen on while sharing: other devices fetch the files from this tab. iPhone can only share files, not folders.</p>
+    <p class="note">The files stay on this device, and others fetch them from this tab, so don't close it while you share. On a phone, a sound you can't hear keeps the page running when you switch apps or the screen goes off. Leave its notification playing. iPhone can only share files, not folders.</p>
   </div>
 </dialog>
 
@@ -904,7 +904,8 @@ setInterval(pollClips, 3000);
 // ---- send to device (LocalSend-style) ----
 // Every open page is a device. Sender offers files -> receiver accepts -> receiver downloads each file,
 // and the server streams it straight from the sender's page (nothing is stored on the server).
-const deviceKind = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) ? 'phone' : 'computer';
+const apple = /iPhone|iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1); // iPads say they are Macs
+const deviceKind = apple || /Android|Mobile/i.test(navigator.userAgent) ? 'phone' : 'computer';
 const wait = ms => new Promise(r => setTimeout(r, ms));
 let myId = null, presence, sendTarget = null;
 const outgoing = {}; // transfer id -> { files, done, to }
@@ -1030,6 +1031,45 @@ $('#dev').value = localStorage.dev || '';
 $('#openShare').onclick = () => $('#shareDlg').showModal();
 $('#shareClose').onclick = () => $('#shareDlg').close();
 
+// A phone stops a page soon after its screen goes off, unless the page is playing something. So while it shares,
+// it plays a tone nobody can hear: 20 Hz, 54 dB below full. Chrome ignores true silence, and sounds of 5 seconds or less.
+function quietTone() {
+  const rate = 8000, n = rate * 10, v = new DataView(new ArrayBuffer(44 + n * 2));
+  const text = (at, s) => [...s].forEach((c, i) => v.setUint8(at + i, c.charCodeAt(0)));
+  text(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); text(8, 'WAVEfmt ');
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); // PCM, mono
+  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  text(36, 'data'); v.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.round(65 * Math.sin(2 * Math.PI * 20 * i / rate)), true);
+  return new Blob([v.buffer], { type: 'audio/wav' });
+}
+let tone = null;
+function playTone() {
+  tone ??= Object.assign(new Audio(), { loop: true });
+  if (!tone.getAttribute('src')) tone.src = URL.createObjectURL(quietTone());
+  return tone.play();
+}
+function keepAwake() {
+  if (deviceKind !== 'phone') return;
+  const sharing = $('#mine .chip');
+  if (navigator.mediaSession) navigator.mediaSession.metadata = sharing && new MediaMetadata({ // the phone's notification
+    title: 'LAN Share is running in the background',
+    artist: `Don't close it · ${sharing.textContent}`,
+    artwork: ['192x192', '512x512'].map(sizes => ({ src: `/icon-${sizes.split('x')[0]}.png`, sizes, type: 'image/png' })),
+  });
+  if (sharing) playTone().catch(() => document.addEventListener('click', keepAwake, { once: true })); // not allowed before a tap: the next one will do
+  else if (tone?.src) {
+    tone.pause();
+    URL.revokeObjectURL(tone.src);
+    tone.removeAttribute('src'); tone.load(); // takes the notification away
+  }
+}
+// An iPhone lets a page play something only once it has played during a tap, and coming back from the file picker is none.
+// So it plays for a moment on the tap that opens the picker.
+if (apple) for (const id of ['#pickDir', '#pickFiles']) $(id).addEventListener('click', () => {
+  playTone().then(() => { if (!$('#mine .chip')) tone.pause(); }, () => {});
+});
+
 function share(files, isFolder) {
   if (!files.length) return;
   $('#shareDlg').close();
@@ -1046,10 +1086,11 @@ function share(files, isFolder) {
   const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?name=${encodeURIComponent(name)}`;
   let ws, stopped = false;
   const chip = el('span', null, { className: 'chip' });
-  const stop = el('button', null, { onclick: () => { stopped = true; ws.close(); chip.remove(); if (!cur) load(); }, ariaLabel: 'Stop sharing ' + top, title: 'Stop sharing' });
+  const stop = el('button', null, { onclick: () => { stopped = true; ws.close(); chip.remove(); keepAwake(); if (!cur) load(); }, ariaLabel: 'Stop sharing ' + top, title: 'Stop sharing' });
   stop.append(icon('x'));
   chip.append(el('span', null, { className: 'dot' }), `Sharing ${top} · ${files.length} files`, stop);
   $('#mine').append(chip);
+  keepAwake();
   const connect = () => {
     ws = new WebSocket(url);
     ws.onopen = () => { ws.send(JSON.stringify(sizes)); chip.classList.remove('off'); chip.title = ''; if (!cur) load(); };
@@ -1057,7 +1098,7 @@ function share(files, isFolder) {
       const { id, path } = JSON.parse(e.data);
       if (byPath[path]) fetch('/relay/' + id, { method: 'POST', body: byPath[path] });
     };
-    ws.onclose = () => { // screen went off or Wi-Fi blinked: keep trying until Stop is pressed
+    ws.onclose = () => { // the phone slept or Wi-Fi blinked: keep trying until Stop is pressed
       if (stopped) return;
       chip.classList.add('off'); chip.title = 'Reconnecting…';
       setTimeout(connect, 3000);
@@ -1066,7 +1107,11 @@ function share(files, isFolder) {
   connect();
   toast(`Now sharing ${top}`);
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden && !cur) load(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  if (!cur) load();
+  if (tone?.paused) keepAwake(); // a call or another app's music had stopped it
+});
 $('#pickDir').onchange = e => { share([...e.target.files], true); e.target.value = ''; };
 $('#pickFiles').onchange = e => { share([...e.target.files], false); e.target.value = ''; };
 

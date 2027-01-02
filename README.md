@@ -231,7 +231,7 @@ Files sent to the computer running LAN Share are saved in `Downloads/LAN Share` 
 
 ### Share from a phone or another computer
 
-Tap **Share**, name the device, and pick a folder or files. Keep the page open with the screen on while others download. iPhones can share files but not folders. To stop, tap the **×** beside what you are sharing.
+Tap **Share**, name the device, and pick a folder or files. The files stay on the phone, and others fetch them from that tab, so don't close it while you share. To keep the page running when you switch apps or the screen goes off, a phone plays a sound you can't hear, and its notification says that LAN Share is running in the background. Leave that playing. Some phones may still stop the page, for example in battery saver or when another app starts playing music. Opening the page again carries on. iPhones can share files but not folders. To stop, tap the **×** beside what you are sharing.
 
 ### Shared clipboard
 
