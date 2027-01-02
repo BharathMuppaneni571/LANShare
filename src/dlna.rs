@@ -457,7 +457,7 @@ mod tests {
     async fn offers_what_a_phone_shares() {
         let s: St = Arc::new(AppState::default());
         let (tx, mut asked) = tokio::sync::mpsc::unbounded_channel();
-        let peer = |name: &str, files: &[(&str, u64)], tx| Peer { name: name.into(), files: files.iter().map(|(k, v)| (k.to_string(), *v)).collect(), key: None, parts: true, tx };
+        let peer = |name: &str, files: &[(&str, u64)], tx| Peer { name: name.into(), files: files.iter().map(|(k, v)| (k.to_string(), *v)).collect(), key: None, parts: true, next: None, tx };
         s.peers.lock().unwrap().insert(5, peer("Phone", &[("Trip/A film.mkv", 100), ("Trip/A film.srt", 1), ("tax.pdf", 1)], tx.clone()));
         s.peers.lock().unwrap().insert(6, peer("Papers", &[("tax.pdf", 1)], tx));
         let titles = |id: &str| children(&s, id).unwrap().into_iter().map(|o| (o.id, o.title)).collect::<Vec<_>>();

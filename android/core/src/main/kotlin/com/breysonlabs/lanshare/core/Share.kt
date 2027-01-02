@@ -52,9 +52,11 @@ class Use internal constructor(val by: String, val path: String, val size: Long,
 /**
  * Something this phone shares, for as long as it's open. The files stay here: the computer is only told their names and sizes
  * over a WebSocket, asks on it for the file or the part that someone wants, and gets that in a request of its own.
+ * `next` is where the files will be if the computer goes away; open pages go there by themselves.
  */
-class Share(private val server: Server, phone: String, val title: String, val files: Map<String, Source>, private val changed: () -> Unit) : Closeable {
-    private val address = "${server.url}/ws".toHttpUrl().newBuilder().addQueryParameter("parts", "1").addQueryParameter("name", "$phone · $title").build()
+class Share(private val server: Server, phone: String, val title: String, val files: Map<String, Source>, next: String?, private val changed: () -> Unit) : Closeable {
+    private val address = "${server.url}/ws".toHttpUrl().newBuilder().addQueryParameter("parts", "1").addQueryParameter("name", "$phone · $title")
+        .apply { if (next != null) addQueryParameter("next", next) }.build()
     private val timer: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { Thread(it, "share").apply { isDaemon = true } }
     private val senders = Executors.newCachedThreadPool { Thread(it, "send").apply { isDaemon = true } }
     private val calls = ConcurrentHashMap.newKeySet<Call>()

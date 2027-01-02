@@ -9,9 +9,12 @@ import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import com.breysonlabs.lanshare.core.Computer
 import com.breysonlabs.lanshare.core.Finder
 import com.breysonlabs.lanshare.core.Gate
+import com.breysonlabs.lanshare.core.Guest
+import com.breysonlabs.lanshare.core.Rules
 import com.breysonlabs.lanshare.core.Server
 import com.breysonlabs.lanshare.core.Share
 import com.breysonlabs.lanshare.core.Source
@@ -31,7 +34,14 @@ class App : Application() {
 
 enum class Screen { COMPUTER, PICK, SHARING }
 
-class Shared(val pick: Pick, val files: Map<String, Source>, val share: Share)
+class Shared(val pick: Pick, val files: Map<String, Source>) {
+    /** Null until the server on this phone has started. */
+    var share: Share? = null
+    val connected get() = share?.connected == true
+}
+
+/** "This phone" in the list of computers: sharing without one. */
+val Computer.isPhone get() = url == "self:"
 
 /**
  * What the app is doing, whether or not its window is open. Everything here is used on the main thread only;
@@ -62,6 +72,25 @@ object Hub {
     var busy = false
         private set
 
+    /** LAN Share on this phone. */
+    lateinit var own: PhoneServer
+        private set
+    private lateinit var ownServer: Server
+    lateinit var thisPhone: Computer
+        private set
+
+    /** The computer went away, and this phone took over until it's back. */
+    var standsIn = false
+        private set
+    val serving get() = standsIn || computer?.isPhone == true
+
+    /** The computer's settings, which are kept to while this phone stands in for it. */
+    private var rules: Rules? = null
+
+    /** Devices that ask this phone to be let in. */
+    var guests = emptyList<Guest>()
+        private set
+
     /** The computer that shares go to. */
     var computer: Computer? = null
         private set
@@ -84,7 +113,10 @@ object Hub {
     fun start(app: App) {
         this.app = app
         store = Store(app)
-        computer = store.computer
+        own = PhoneServer(app)
+        ownServer = Server(own.local, store)
+        thisPhone = Computer(app.getString(R.string.this_phone), "self:")
+        computer = store.computer?.let { if (!it.isPhone) it else if (own.there) thisPhone else null }
         chosen = computer
         computer?.let { server = reach(it); screen = Screen.PICK }
     }
@@ -121,7 +153,8 @@ object Hub {
         multicast.release()
     }
 
-    private fun heard(list: List<Computer>) {
+    private fun heard(all: List<Computer>) {
+        val list = all.filter { it.url != own.address() } // this phone hears itself too
         nearby = list
         list.find { it.url == computer?.url }?.let { // an address that was typed gets its name, and a new name shows too
             if (chosen == computer) chosen = it
@@ -146,36 +179,98 @@ object Hub {
     fun connect(c: Computer, pin: String? = null) {
         if (c != chosen) choose(c)
         val mine = ++turn
+        if (c.isPhone) return answered(c, ownServer, Gate.OPEN, null, null)
         busy = true
         changed()
         val (server, phone) = reach(c) to store.phone
         work.execute {
             val wrong = pin?.let(server::enter)
             do {
-                val gate = if (wrong != null) Gate.ASKS_PIN else server.knock(phone)
-                main.post { if (mine == turn) answered(c, server, gate, wrong) }
+                var gate = if (wrong != null) Gate.ASKS_PIN else server.knock(phone)
+                val rules = if (gate == Gate.OPEN) server.rules() else null
+                if (gate == Gate.OPEN && pin != null) store.keepPin(c.url, pin)
+                if (rules?.pin == true && store.pin(c.url) == null) gate = Gate.ASKS_PIN // let in by an earlier version of the app, which didn't keep it
+                main.post { if (mine == turn) answered(rules?.name?.ifBlank { null }?.let { Computer(it, c.url) } ?: c, server, gate, wrong, rules) }
                 if (gate == Gate.WAITING) Thread.sleep(2000)
             } while (gate == Gate.WAITING && mine == turn)
         }
     }
 
-    private fun answered(c: Computer, now: Server, said: Gate, wrong: String?) {
+    private fun answered(c: Computer, now: Server, said: Gate, wrong: String?, theirs: Rules?) {
+        if (chosen?.url == c.url) chosen = c
         gate = said
         pinError = wrong
         busy = false
         if (said == Gate.OPEN) {
-            val other = computer != c
+            val other = computer?.url != c.url
             computer = c
             store.computer = c
-            if (other || server == null) { server = now; again() }
+            rules = theirs
+            if (other || server == null) {
+                server = now
+                standsIn = false
+                again()
+            }
             if (screen == Screen.COMPUTER) screen = if (shares.isEmpty()) Screen.PICK else Screen.SHARING
-        } else if (c == computer && (said != Gate.UNREACHABLE || shares.isEmpty())) {
+        } else if (c.url == computer?.url && (said != Gate.UNREACHABLE || shares.isEmpty())) {
             screen = Screen.COMPUTER
         }
         changed()
     }
 
-    private fun reach(c: Computer) = Server(c.url, store, HomeSockets(app.getSystemService(ConnectivityManager::class.java)))
+    private fun reach(c: Computer) = if (c.isPhone) ownServer else Server(c.url, store, HomeSockets(app.getSystemService(ConnectivityManager::class.java)))
+
+    // ---- standing in for the computer ----
+
+    private val guard = Runnable { look() }
+    private var goneSince = 0L
+    private var backTimes = 0
+    private var looking = false
+
+    private fun canStandIn() = own.there && rules != null && own.address() != null
+
+    /** Every few seconds while something is shared: is the computer still there, or there again? */
+    private fun look() {
+        main.removeCallbacks(guard)
+        if (shares.isEmpty()) return
+        main.postDelayed(guard, 3000)
+        val c = computer ?: return
+        val now = SystemClock.elapsedRealtime()
+        if (c.isPhone || looking) return
+        if (!standsIn) {
+            if (shares.any { it.connected }) goneSince = now
+            else if (now - goneSince > 9000 && canStandIn()) { // long enough for the computer to start LAN Share again, or to change to a new version
+                standsIn = true
+                backTimes = 0
+                again()
+                changed()
+            }
+            return
+        }
+        val (to, name, asks) = Triple(server ?: return, store.phone, rules?.approve == true)
+        looking = true
+        work.execute {
+            val there = to.knock(name) == Gate.OPEN
+            val waiting = if (asks) ownServer.guests() else emptyList()
+            main.post {
+                looking = false
+                backTimes = if (there) backTimes + 1 else 0
+                if (standsIn && backTimes >= 2) {
+                    standsIn = false
+                    goneSince = SystemClock.elapsedRealtime()
+                    again()
+                }
+                guests = if (standsIn) waiting else emptyList()
+                changed()
+            }
+        }
+    }
+
+    fun answer(guest: Guest, allow: Boolean) {
+        guests = guests - guest
+        changed()
+        work.execute { ownServer.answer(guest, allow) }
+    }
 
     // ---- sharing ----
 
@@ -185,13 +280,33 @@ object Hub {
         changed()
     }
 
-    /** Tells the computer about everything once more: it's another computer, or the phone has a new name. */
+    /** Starts everything again: somewhere else, or because the phone has a new name. */
     private fun again() {
-        val to = server ?: return
-        shares = shares.map { it.share.close(); Shared(it.pick, it.files, share(to, it.pick, it.files)) }
+        shares.forEach { it.share?.close(); it.share = null }
+        place()
     }
 
-    private fun share(to: Server, pick: Pick, files: Map<String, Source>) = Share(to, store.phone, pick.title, files, ::changed)
+    /** Connects what isn't connected yet, to the computer or to the server on this phone. That one runs only while it's needed. */
+    private fun place() {
+        if (shares.isEmpty() || !serving) own.stop()
+        if (shares.isEmpty()) return
+        val to = computer ?: return
+        if (!serving) return open(server ?: return, if (canStandIn()) own.address() else null)
+        val (name, pin) = store.phone to if (standsIn) store.pin(to.url).orEmpty() else ""
+        val like = rules.takeIf { standsIn } ?: Rules(name, pin = false, approve = false, tv = true) // everyone on the Wi-Fi, as the screen says
+        work.execute {
+            own.start(name)
+            val up = ownServer.setUp(pin, like)
+            main.post {
+                if (!serving || computer?.url != to.url || shares.isEmpty()) return@post place()
+                if (up) open(ownServer, to.url.takeIf { standsIn }) else notice = app.getString(R.string.not_started)
+                changed()
+            }
+        }
+    }
+
+    private fun open(to: Server, next: String?) =
+        shares.forEach { if (it.share == null) it.share = Share(to, store.phone, it.pick.title, it.files, next, ::changed) }
 
     fun share(pick: Pick) = share(pick.title, pick.folder, pick.uris.map(Uri::parse))
 
@@ -216,14 +331,16 @@ object Hub {
 
     private fun read(name: String, uris: List<Uri>, found: Found?) {
         reading = null
-        val to = server
         if (found == null) {
             notice = app.getString(R.string.gone, name.ifEmpty { app.getString(R.string.files) })
             remember(store.before.filter { it.uris != uris.map(Uri::toString) })
         } else if (found.files.isEmpty()) {
             notice = app.getString(R.string.nothing_inside, found.pick.title)
-        } else if (to != null) {
-            shares = shares + Shared(found.pick, found.files, share(to, found.pick, found.files))
+        } else if (computer != null) {
+            if (shares.isEmpty()) goneSince = SystemClock.elapsedRealtime()
+            shares = shares + Shared(found.pick, found.files)
+            place()
+            look()
             if (uris.size <= 50) remember(listOf(found.pick) + store.before.filter { it.uris != found.pick.uris }) // Android lets an app keep only so many files
             screen = Screen.SHARING
             app.startForegroundService(Intent(app, ShareService::class.java))
@@ -243,8 +360,13 @@ object Hub {
     }
 
     fun stop(s: Shared) {
-        s.share.close()
+        s.share?.close()
         shares = shares - s
+        if (shares.isEmpty()) {
+            standsIn = false
+            guests = emptyList()
+            own.stop()
+        }
         if (shares.isEmpty() && screen == Screen.SHARING) screen = Screen.PICK
         changed()
     }

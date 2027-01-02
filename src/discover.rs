@@ -7,8 +7,17 @@ pub const PORT: u16 = 45454;
 /// url -> (computer name, last heard)
 pub type Seen = Mutex<HashMap<String, (String, Instant)>>;
 
+fn listen() -> std::io::Result<tokio::net::UdpSocket> {
+    let sock = socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::DGRAM, None)?;
+    #[cfg(unix)] // on a phone, the app listens on the same port
+    sock.set_reuse_address(true)?;
+    sock.set_nonblocking(true)?;
+    sock.bind(&std::net::SocketAddr::from(([0, 0, 0, 0], PORT)).into())?;
+    tokio::net::UdpSocket::from_std(sock.into())
+}
+
 pub async fn run(s: crate::St, name: String) {
-    let Ok(sock) = tokio::net::UdpSocket::bind(("0.0.0.0", PORT)).await else {
+    let Ok(sock) = listen() else {
         eprintln!("Server discovery off: UDP port {PORT} is busy");
         return;
     };

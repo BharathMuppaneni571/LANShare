@@ -4,9 +4,9 @@ name: Android app
 on:
   push:
     branches: [main]
-    paths: ["android/**", ".github/workflows/android.yml"]
+    paths: ["android/**", "src/**", "Cargo.*", ".github/workflows/android.yml"]
   pull_request:
-    paths: ["android/**", ".github/workflows/android.yml"]
+    paths: ["android/**", "src/**", "Cargo.*", ".github/workflows/android.yml"]
 
 permissions:
   contents: read
@@ -29,6 +29,7 @@ jobs:
         with:
           path: ~/.android/debug.keystore
           key: debug-keystore
+      - run: rustup toolchain install stable --profile minimal --target aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android && rustup default stable
       - name: Check and build
         working-directory: android
         run: ./gradlew --console=plain :app:lintDebug :app:assembleDebug :app:bundleRelease

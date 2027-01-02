@@ -53,8 +53,15 @@ class ShareService : Service() {
     private fun words(): List<String> {
         val names = Hub.shares.map { it.pick.title }
         val all = if (names.size < 2) names.joinToString() else getString(R.string.list_and, names.dropLast(1).joinToString(), names.last())
-        val lost = Hub.shares.none { it.share.connected } && Hub.computer != null && said != null // it takes a moment at first
-        return listOf(getString(R.string.running), if (lost) getString(R.string.reconnecting, Hub.computer?.name) else getString(R.string.sharing, all))
+        val lost = !Hub.serving && Hub.shares.none { it.connected } && Hub.computer != null && said != null // it takes a moment at first
+        val guest = Hub.guests.firstOrNull()
+        val text = when {
+            guest != null -> getString(R.string.wants_in, guest.name)
+            lost -> getString(R.string.reconnecting, Hub.computer?.name)
+            Hub.serving -> getString(R.string.sharing_at, all, Hub.own.address()?.removePrefix("http://") ?: getString(R.string.this_phone))
+            else -> getString(R.string.sharing, all)
+        }
+        return listOf(getString(R.string.running), text)
     }
 
     private fun notification(): Notification {

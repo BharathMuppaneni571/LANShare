@@ -24,6 +24,10 @@ class Store(context: Context) : CookieShelf {
         get() = prefs.getString("computer", null)?.let(Json::read)?.let { Computer(it["name"] as? String ?: return@let null, it["url"] as? String ?: return@let null) }
         set(c) = put("computer", c?.let { Json.write(mapOf("name" to it.name, "url" to it.url)) })
 
+    /** The computer's PIN, for when this phone stands in for it: then it's asked for here too. */
+    fun pin(url: String) = prefs.getString("pin $url", null)
+    fun keepPin(url: String, pin: String) = put("pin $url", pin)
+
     /** What was shared before, the newest first. */
     var before: List<Pick>
         get() = prefs.getString("before", null).orEmpty().lines().mapNotNull(::read)

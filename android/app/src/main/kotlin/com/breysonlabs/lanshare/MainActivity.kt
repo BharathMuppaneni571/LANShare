@@ -26,6 +26,7 @@ import android.widget.TextView
 import android.widget.Toast
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
+import com.breysonlabs.lanshare.core.Gate
 
 /** One of the three screens. `update` is called whenever something changed, and every second while sharing. */
 abstract class Page {
@@ -132,12 +133,13 @@ class MainActivity : Activity() {
         val c = Hub.computer
         pill.shown = c != null && Hub.screen != Screen.COMPUTER
         if (c != null) {
-            val there = Hub.gate == com.breysonlabs.lanshare.core.Gate.OPEN && (Hub.shares.isEmpty() || Hub.shares.any { it.share.connected })
-            pillName.say(c.name)
+            val there = if (Hub.shares.isEmpty()) Hub.gate == Gate.OPEN else Hub.shares.any { it.connected }
+            val by = if (Hub.serving) Hub.thisPhone else c
+            pillName.say(by.name)
             pillName.setTextColor(if (there) look.c.ok else look.c.muted)
             pillDot.background = look.shape(if (there) look.c.ok else look.c.active, 99)
             pill.background = look.shape(if (there) look.c.okSoft else look.c.card, 99)
-            pill.contentDescription = "${c.name}. ${getString(R.string.choose_title)}"
+            pill.contentDescription = "${by.name}. ${getString(R.string.choose_title)}"
         }
         Hub.notice?.let { Hub.notice = null; Toast.makeText(this, it, Toast.LENGTH_LONG).show() }
         if (Build.VERSION.SDK_INT >= 33) listenForBack()
@@ -146,7 +148,7 @@ class MainActivity : Activity() {
     // ---- back ----
 
     private fun before(): Screen? = when (Hub.screen) {
-        Screen.COMPUTER -> if (Hub.computer == null || Hub.gate != com.breysonlabs.lanshare.core.Gate.OPEN) null else if (Hub.shares.isEmpty()) Screen.PICK else Screen.SHARING
+        Screen.COMPUTER -> if (Hub.computer == null || Hub.gate != Gate.OPEN) null else if (Hub.shares.isEmpty()) Screen.PICK else Screen.SHARING
         Screen.PICK -> if (Hub.shares.isEmpty()) null else Screen.SHARING
         Screen.SHARING -> null
     }

@@ -12,9 +12,9 @@ mod discover;
 mod dlna;
 mod media;
 mod resume;
-#[cfg(not(target_env = "musl"))]
+#[cfg(not(any(target_env = "musl", target_os = "android")))]
 mod update;
-#[cfg(not(target_env = "musl"))]
+#[cfg(not(any(target_env = "musl", target_os = "android")))]
 mod window;
 
 use axum::{
@@ -55,6 +55,7 @@ struct Peer {
     files: HashMap<String, u64>, // relative path -> size
     key: Option<String>,         // the browser's, see access.rs
     parts: bool,                 // its page can send a part of a file; pages from before 0.1.2 can't
+    next: Option<String>,        // where its files will be when this computer goes away: the phone app then serves them itself
     tx: mpsc::UnboundedSender<String>,
 }
 
@@ -116,7 +117,7 @@ struct AppState {
     access: access::Access,
     activity: activity::Activity,
     partials: Mutex<HashMap<String, Arc<resume::Partial>>>,
-    #[cfg(not(target_env = "musl"))]
+    #[cfg(not(any(target_env = "musl", target_os = "android")))]
     updates: update::Updates,
     next_id: AtomicU64,
     window: AtomicU64, // the app window's device id, 0 without one; other devices see "this computer" instead
@@ -323,9 +324,15 @@ fn main() {
     }
     config::save(&cfg);
 
+    #[cfg(target_os = "android")] // the phone app holds the other end: when it's gone, so is this
+    std::thread::spawn(|| {
+        let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+        std::process::exit(0);
+    });
+
     let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
     let state = Arc::new(AppState::new(cfg));
-    #[cfg(not(target_env = "musl"))]
+    #[cfg(not(any(target_env = "musl", target_os = "android")))]
     if windowed && window::has_screen() {
         // a Linux desktop without the libraries for a window makes the toolkit panic
         let run = std::panic::AssertUnwindSafe(|| window::run(state.clone(), rt.handle().clone(), background, updated));
@@ -365,7 +372,7 @@ fn running(port: u16) -> Option<String> {
 }
 
 /// Opening another version while one runs would only show the old one again, so offer to change over.
-#[cfg(not(target_env = "musl"))]
+#[cfg(not(any(target_env = "musl", target_os = "android")))]
 fn replace(port: u16) -> bool {
     use rfd::{MessageButtons, MessageDialog, MessageDialogResult};
     let yes = window::has_screen() && MessageDialog::new()
@@ -375,11 +382,11 @@ fn replace(port: u16) -> bool {
         .show() == MessageDialogResult::Yes;
     yes && take_over(port)
 }
-#[cfg(target_env = "musl")]
+#[cfg(any(target_env = "musl", target_os = "android"))]
 fn replace(_: u16) -> bool { false }
 
 /// Makes the running one quit, and waits until it's gone.
-#[cfg(not(target_env = "musl"))]
+#[cfg(not(any(target_env = "musl", target_os = "android")))]
 fn take_over(port: u16) -> bool {
     ask_running(port, "/api/settings", "Content-Type: application/json", r#"{"quit":true}"#);
     (0..25).any(|_| {
@@ -795,7 +802,10 @@ struct SinceQ {
 
 async fn texts_since(State(s): State<St>, Query(q): Query<SinceQ>) -> Json<serde_json::Value> {
     let texts: Vec<Text> = s.texts.lock().unwrap().iter().filter(|t| t.id > q.since).cloned().collect();
-    Json(serde_json::json!({ "url": s.url(), "texts": texts }))
+    let mut next: Vec<String> = s.peers.lock().unwrap().values().filter_map(|p| p.next.clone()).collect();
+    next.sort();
+    next.dedup();
+    Json(serde_json::json!({ "url": s.url(), "texts": texts, "next": next }))
 }
 
 #[derive(Deserialize)]
@@ -1124,6 +1134,11 @@ async fn create_unique(p: &FsPath) -> std::io::Result<(tokio::fs::File, PathBuf)
     Err(std::io::Error::other("too many copies with this name"))
 }
 
+#[cfg(not(target_os = "android"))]
+fn to_trash(path: &FsPath) -> Result<(), trash::Error> { trash::delete(path) }
+#[cfg(target_os = "android")] // the phone app shares no folders in here, so there's nothing to delete
+fn to_trash(_: &FsPath) -> Result<(), ()> { Err(()) }
+
 async fn upload_file(State(s): State<St>, Path((share, path)): Path<(String, String)>, body: Body) -> Result<String, (StatusCode, &'static str)> {
     if !s.upload() {
         return Err((StatusCode::FORBIDDEN, "Uploads are off. Turn them on in Settings on the computer running LAN Share"));
@@ -1154,7 +1169,7 @@ async fn delete_file(State(s): State<St>, ConnectInfo(addr): ConnectInfo<SocketA
             if !target.exists() {
                 return Err((StatusCode::NOT_FOUND, "It's already gone"));
             }
-            tokio::task::spawn_blocking(move || trash::delete(&target)).await.ok().and_then(|r| r.ok())
+            tokio::task::spawn_blocking(move || to_trash(&target)).await.ok().and_then(|r| r.ok())
                 .ok_or((StatusCode::INTERNAL_SERVER_ERROR, "Couldn't delete it (is it open in another program?)"))?;
             println!("Moved to Recycle Bin: {path}  (by {})", addr.ip());
         }
@@ -1404,18 +1419,26 @@ struct WsQ {
     name: String,
     #[serde(default)]
     parts: u8,
+    next: Option<String>,
 }
 
-async fn ws(State(s): State<St>, Query(q): Query<WsQ>, headers: HeaderMap, up: WebSocketUpgrade) -> Response {
+async fn ws(State(s): State<St>, ConnectInfo(addr): ConnectInfo<SocketAddr>, Query(mut q): Query<WsQ>, headers: HeaderMap, up: WebSocketUpgrade) -> Response {
     let key = access::key(&headers);
+    q.next = q.next.filter(|url| own_address(url, addr.ip()));
     up.on_upgrade(move |sock| peer_session(s, q, key, sock))
+}
+
+/// Open pages go to this address by themselves, so a device may only name its own. The app on this phone may name the computer it stands in for.
+fn own_address(url: &str, ip: IpAddr) -> bool {
+    let Some((host, port)) = url.strip_prefix("http://").and_then(|u| u.rsplit_once(':')) else { return false };
+    port.parse::<u16>().is_ok() && host.parse::<std::net::Ipv4Addr>().is_ok_and(|h| ip == h || ip.is_loopback())
 }
 
 /// One websocket = one browser share. It lives exactly as long as the connection.
 async fn peer_session(s: St, q: WsQ, key: Option<String>, sock: WebSocket) {
     let id = s.next_id.fetch_add(1, Ordering::Relaxed);
     let (tx, rx) = mpsc::unbounded_channel();
-    s.peers.lock().unwrap().insert(id, Peer { name: q.name, files: HashMap::new(), key, parts: q.parts == 1, tx });
+    s.peers.lock().unwrap().insert(id, Peer { name: q.name, files: HashMap::new(), key, parts: q.parts == 1, next: q.next, tx });
     pump(sock, rx, |t| {
         if let Ok(files) = serde_json::from_str::<HashMap<String, u64>>(t) {
             if let Some(p) = s.peers.lock().unwrap().get_mut(&id) { p.files = files }
@@ -1587,6 +1610,18 @@ async fn send_pull(State(s): State<St>, Path((id, i)): Path<(u64, usize)>) -> Re
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_device_sends_others_only_to_itself() {
+        let phone: IpAddr = "192.168.0.20".parse().unwrap();
+        assert!(own_address("http://192.168.0.20:8080", phone));
+        for bad in ["http://192.168.0.21:8080", "https://192.168.0.20:8080", "http://192.168.0.20:8080/x", "http://192.168.0.20", "http://evil.example:80", "http://192.168.0.20@evil.example:80", "javascript:alert(1)"] {
+            assert!(!own_address(bad, phone), "{bad}");
+        }
+        // the app talks to its own server, and names the computer
+        assert!(own_address("http://192.168.0.21:8080", "127.0.0.1".parse().unwrap()));
+        assert!(!own_address("http://evil.example:80", "127.0.0.1".parse().unwrap()));
+    }
 
     #[test]
     fn safe_join_blocks_escapes() {

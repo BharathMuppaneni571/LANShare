@@ -660,8 +660,8 @@ async function load() {
     $('#list').replaceChildren(li);
   }
 }
-const getJSON = async url => {
-  const r = await fetch(url, { signal: AbortSignal.timeout(30000) });
+const getJSON = async (url, patience = 30000) => {
+  const r = await fetch(url, { signal: AbortSignal.timeout(patience) });
   if (r.status === 404) throw Object.assign(new Error('gone'), { gone: true });
   if (r.status === 401) showPin();
   if (r.status === 423) askToJoin();
@@ -860,11 +860,12 @@ async function copyText(text) {
   }
   toast('Copied');
 }
-let pollFails = 0, clipData = [], clipLast = -1, clipSeen = +localStorage.clipSeen || 0;
+let pollFails = 0, nextHomes = [], clipData = [], clipLast = -1, clipSeen = +localStorage.clipSeen || 0;
 async function pollClips() {
   try {
-    const { url, texts } = await getJSON('/api/text');
+    const { url, texts, next } = await getJSON('/api/text', 8000); // a computer that was switched off doesn't say no
     pollFails = 0; $('#offline').hidden = true;
+    nextHomes = next || [];
     $('#qrUrl').textContent = url;
     const newest = texts.at(-1)?.id || 0;
     if (newest === clipLast && texts.length === clipData.length) return;
@@ -873,8 +874,14 @@ async function pollClips() {
     clipData = texts; clipLast = newest;
     renderClips();
   } catch (e) { // no answer at all (an HTTP error is an answer); the next poll retries
-    if (e.name !== 'Error' && ++pollFails >= 2) $('#offline').hidden = false;
+    if (e.name === 'Error' || ++pollFails < 2) return;
+    $('#offline').hidden = false;
+    if (!$('#mine .chip')) moveOn(); // what this page shares needs it to stay, for when the computer comes back
   }
+}
+// A phone with the app serves its files itself once the computer is gone (or the computer is back, and the phone stopped).
+function moveOn() {
+  for (const url of nextHomes) fetch(`${url}/icon-192.png`, { mode: 'no-cors', cache: 'no-store' }).then(() => { location.href = url; }, () => {});
 }
 function renderClips() {
   if ($('#clipDlg').open) { clipSeen = clipLast; localStorage.clipSeen = clipSeen; }

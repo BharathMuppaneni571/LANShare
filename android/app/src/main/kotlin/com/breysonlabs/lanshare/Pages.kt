@@ -15,6 +15,7 @@ import android.widget.ProgressBar
 import com.breysonlabs.lanshare.core.Computer
 import com.breysonlabs.lanshare.core.Finder
 import com.breysonlabs.lanshare.core.Gate
+import com.breysonlabs.lanshare.core.Guest
 import com.breysonlabs.lanshare.core.Use
 
 /** Rows that are made again only when there are others, so a list doesn't flicker or lose the finger on it. */
@@ -66,17 +67,18 @@ class ComputerPage(private val a: MainActivity) : Page() {
     override val body = with(look) {
         val address = item(tile(R.drawable.ic_globe, 42), text(a.getString(R.string.enter_address), 15.5), null, icon(R.drawable.ic_chevron, c.muted, 18))
             .pad(16, 11).wide().top(14).apply { background = shape(c.card, 18) }.tap(18, a.getString(R.string.enter_address)) { address() }
-        column(title(a.getString(R.string.choose_title)), text(a.getString(R.string.choose_note), 14, c.muted).top(8), list.box.wide().top(18), empty.top(0), address, pinBox, said.top(18)).pad(0, 18, 16)
+        column(title(a.getString(R.string.choose_title)), text(a.getString(R.string.choose_note), 14, c.muted).top(8), empty.top(18), list.box.wide().top(6), address, pinBox, said.top(18)).pad(0, 18, 16)
     }
     private val remembers = with(look) { text(a.getString(R.string.remembers), 13, c.muted).wide().apply { gravity = Gravity.CENTER } }
     private val go = look.button(a.getString(R.string.connect)) { connect() }
     override val foot = with(look) { column(remembers, go.wide().top(14)).pad(0, 10, 18) }
 
     private fun computer(c: Computer, on: Boolean): View = with(look) {
-        item(tile(R.drawable.ic_laptop, 42, true), text(c.name, 16, strong = true, lines = 1), text(c.address, 13.5, this.c.muted, lines = 1), if (on) icon(R.drawable.ic_check, this.c.accentText) else null)
-            .pad(16, 16).wide().top(if (list.box.childCount == 0) 0 else 12)
+        val about = if (c.isPhone) a.getString(R.string.this_phone_note) else c.address
+        item(tile(if (c.isPhone) R.drawable.ic_phone else R.drawable.ic_laptop, 42, true), text(c.name, 16, strong = true, lines = 1), text(about, 13.5, this.c.muted, lines = 1), if (on) icon(R.drawable.ic_check, this.c.accentText) else null)
+            .pad(16, 16).wide().top(12)
             .apply { background = if (on) shape(this@with.c.soft, 18, this@with.c.accent, 2) else shape(this@with.c.card, 18); isSelected = on }
-            .tap(18, "${c.name}, ${c.address}") { if (Hub.chosen != c) Hub.choose(c) }
+            .tap(18, "${c.name}, $about") { if (Hub.chosen != c) Hub.choose(c) }
     }
 
     private fun address() = a.ask(R.string.enter_address, R.string.address_note, "", a.getString(R.string.address_hint), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI, R.string.connect) { typed ->
@@ -96,11 +98,10 @@ class ComputerPage(private val a: MainActivity) : Page() {
 
     override fun update() {
         val c = Hub.chosen
-        val all = if (c == null || Hub.nearby.any { it.url == c.url }) Hub.nearby else Hub.nearby + c
+        val all = Hub.nearby + listOfNotNull(c?.takeIf { !it.isPhone && Hub.nearby.none { n -> n.url == it.url } }, Hub.thisPhone.takeIf { Hub.own.there })
         list.show(all.map { it to (it.url == c?.url) })
         list.box.shown = all.isNotEmpty()
-        empty.shown = Hub.nearby.isEmpty() && (c == null || Hub.gate == Gate.UNREACHABLE)
-        empty.layoutParams = (empty.layoutParams as LinearLayout.LayoutParams).apply { topMargin = look.dp(if (all.isEmpty()) 0 else 12) }
+        empty.shown = Hub.nearby.isEmpty() && (c == null || c.isPhone || Hub.gate == Gate.UNREACHABLE)
         val asks = Hub.gate == Gate.ASKS_PIN
         if (asks && !pinBox.shown) pin.post { pin.requestFocus() }
         pinBox.shown = asks
@@ -174,6 +175,15 @@ class SharingPage(private val a: MainActivity) : Page() {
     private val fine = look.text("", 14, strong = true)
     private val fineIcon = look.icon(R.drawable.ic_check, look.c.ok, 18)
     private val banner = with(look) { row(fineIcon, fine.grow().sides(10, 0)).pad(14, 13).wide() }
+    private val address = look.text("", 17, look.c.accentText, true)
+    private val instead = look.text("", 13.5, look.c.muted)
+    private val open = with(look) {
+        column(instead, address.top(6)).pad(18, 15).wide().top(10).apply { background = shape(c.soft, 18) }.tap(18) {
+            val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, Hub.own.address())
+            a.startActivity(android.content.Intent.createChooser(send, null))
+        }
+    }
+    private val guests = Rows<Guest>(look.column(), ::guest)
     private val nobody = look.text(a.getString(R.string.nobody), 14, look.c.muted)
     private val live = HashMap<Use, Live>()
     private val things = Rows<Shared>(look.column(), ::thing)
@@ -181,7 +191,7 @@ class SharingPage(private val a: MainActivity) : Page() {
     private var measured = 0L
 
     override val body = with(look) {
-        column(title, banner.top(14), things.box.wide().top(8), text(a.getString(R.string.right_now), 15.5, strong = true).top(28), nobody.top(10), uses.box.wide()).pad(0, 18, 16)
+        column(title, banner.top(14), open, guests.box.wide(), things.box.wide().top(8), text(a.getString(R.string.right_now), 15.5, strong = true).top(28), nobody.top(10), uses.box.wide()).pad(0, 18, 16)
     }
     override val foot = with(look) { column(button(a.getString(R.string.share_more), icon = R.drawable.ic_plus) { Hub.screen = Screen.PICK; Hub.changed() }.wide()).pad(0, 10, 18) }
 
@@ -192,6 +202,12 @@ class SharingPage(private val a: MainActivity) : Page() {
         }.tap(99, a.getString(R.string.stop_one, s.pick.title)) { Hub.stop(s) }
         item(tile(iconFor(s.pick)), text(s.pick.title, 15.5, strong = true, lines = 1), text(a.about(s.pick), 13, c.muted), stop).pad(14, 14).apply { setPaddingRelative(dp(14), dp(14), dp(6), dp(14)) }
             .wide().top(10).apply { background = shape(c.card, 18) }
+    }
+
+    private fun guest(g: Guest): View = with(look) {
+        val no = button(a.getString(R.string.refuse), false, size = 14, height = 48) { Hub.answer(g, false) }
+        val yes = button(a.getString(R.string.allow), size = 14, height = 48) { Hub.answer(g, true) }
+        column(text(a.getString(R.string.wants_in, g.name), 14.5, c.warn, true), row(yes, no.sides(10, 0)).wide().top(12)).pad(18, 16).wide().top(10).apply { background = shape(c.warnBg, 18) }
     }
 
     private fun use(u: Use): View = with(look) {
@@ -218,13 +234,28 @@ class SharingPage(private val a: MainActivity) : Page() {
         val n = Hub.shares.size
         title.say(a.resources.getQuantityString(R.plurals.sharing_title, n, n))
         things.show(Hub.shares)
-        val there = Hub.shares.any { it.share.connected } || Hub.gate != Gate.UNREACHABLE && Hub.busy
-        fine.say(if (there) a.getString(R.string.can_lock) else a.getString(R.string.reconnecting, Hub.computer?.name))
+        val there = Hub.shares.any { it.connected } || Hub.gate != Gate.UNREACHABLE && Hub.busy
+        fine.say(
+            when {
+                there -> a.getString(R.string.can_lock)
+                Hub.serving -> a.getString(R.string.starting)
+                else -> a.getString(R.string.reconnecting, Hub.computer?.name)
+            },
+        )
         fine.setTextColor(if (there) look.c.ok else look.c.warn)
         fineIcon.shown = there
         banner.background = look.shape(if (there) look.c.okSoft else look.c.warnBg, 14)
 
-        val now = Hub.shares.flatMap { it.share.uses() }
+        open.shown = Hub.serving
+        if (Hub.serving) {
+            val at = Hub.own.address()
+            instead.say(if (Hub.standsIn) a.getString(R.string.took_over, Hub.computer?.name) else a.getString(R.string.open_address))
+            address.say(at ?: a.getString(R.string.no_wifi))
+            open.isClickable = at != null
+        }
+        guests.show(Hub.guests)
+
+        val now = Hub.shares.flatMap { it.share?.uses().orEmpty() }
         uses.show(now)
         nobody.shown = now.isEmpty()
         live.keys.retainAll(now.toSet())
