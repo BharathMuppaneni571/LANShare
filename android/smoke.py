@@ -235,6 +235,8 @@ share = phone_serves()
 print(f"the phone took over after {time.time() - began:.0f} s, with its screen off")
 base = f"/f/{share['id']}/"
 same("from the phone itself", ON_PHONE)
+if json.load(get("/api/settings", ON_PHONE))["inbox"]:
+    sys.exit("FAILED: the phone accepts files")
 print("next", json.load(get("/api/text", ON_PHONE))["next"])
 locked = refused("/api/shares", AS_GUEST)
 login = get("/api/login", AS_GUEST, b'{"pin":"4321"}', **{"Content-Type": "application/json"})

@@ -85,7 +85,8 @@ class Server(val url: String, private val shelf: CookieShelf, sockets: SocketFac
     fun setUp(pin: String, rules: Rules): Boolean {
         repeat(40) {
             try {
-                post("/api/settings", mapOf("pin" to pin, "approve" to rules.approve, "tv" to rules.tv)).use { if (it.isSuccessful) return true }
+                post("/api/settings", mapOf("pin" to pin, "approve" to rules.approve, "tv" to rules.tv, "inbox" to false)) // files sent to the phone would end up where nobody finds them
+                    .use { if (it.isSuccessful) return true }
             } catch (_: IOException) { // not yet
             }
             Thread.sleep(200)

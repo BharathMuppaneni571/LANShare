@@ -412,7 +412,7 @@ async fn watch_network(s: St) {
             *s.url.write().unwrap() = lan_url(ip, s.port);
             s.changed();
             // shortcut: assumes the router is x.x.x.1; use --ftp for anything else
-            if let Some(IpAddr::V4(me)) = ip {
+            if let Some(IpAddr::V4(me)) = ip.filter(|_| !cfg!(target_os = "android")) { // a phone shares only what was picked on it
                 let [a, b, c, _] = me.octets();
                 let router = format!("{a}.{b}.{c}.1");
                 let new = s.ftp.read().unwrap().iter().all(|f| !f.addr.starts_with(&format!("{router}:")));
