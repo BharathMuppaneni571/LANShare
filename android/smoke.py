@@ -279,8 +279,8 @@ for name, data in inside.items():
 for _ in range(3):  # the phone films its own screen, which makes a film that it can surely play
     film = subprocess.Popen(["adb", "shell", "screenrecord", "--time-limit", "8", "/sdcard/film.mp4"])
     while film.poll() is None:  # only changes are filmed
-        adb("shell", "cmd", "statusbar", "expand-notifications")
-        adb("shell", "cmd", "statusbar", "collapse")
+        adb("shell", "input", "swipe", "500", "1700", "500", "600", "300")
+        adb("shell", "input", "keyevent", "KEYCODE_HOME")
     subprocess.run(["adb", "pull", "/sdcard/film.mp4", str(movies / "Trip.mp4")], capture_output=True)
     if (movies / "Trip.mp4").exists() and (movies / "Trip.mp4").stat().st_size > 1000:
         break
@@ -302,6 +302,9 @@ for _ in range(30):  # the storage comes a little after the rest
     if "Kesariya" in adb("shell", "ls", "/sdcard/Music/Trip"):
         break
     time.sleep(2)
+adb("shell", "settings", "put", "system", "screen_off_timeout", "1800000")
+adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
+adb("shell", "wm", "dismiss-keyguard")
 print(adb("install", "-r", APK))
 adb("shell", "pm", "grant", APP, "android.permission.POST_NOTIFICATIONS")
 adb("logcat", "-c")
