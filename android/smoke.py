@@ -486,6 +486,10 @@ with part("sharing, asleep and standing in"):
 
 
     def same(what, port=PC):
+        for _ in range(10):  # a share is there a moment before the list of its files
+            if refused(base + "Kesariya%20%E0%A4%B9%E0%A4%BF%E0%A4%A8%E0%A5%8D%E0%A4%A6%E0%A5%80.flac", port) != 404:
+                break
+            time.sleep(1)
         a = get(base + "Kesariya%20%E0%A4%B9%E0%A4%BF%E0%A4%A8%E0%A5%8D%E0%A4%A6%E0%A5%80.flac", port).read() == song
         b = get(base + "Day%201/Ooty%20trip.mp4", port, Range="bytes=12345678-22345677").read() == film[12345678:22345678]
         print(f"{what}: whole song {a}, part of the film {b}")
@@ -633,7 +637,7 @@ with part("another host asks this phone"):
     # and the other way round: another host asks this phone
     laptop = Laptop("Work laptop", PC, "192.168.77.4", laptop.cookie)
     time.sleep(2)
-    phone = next(d for d in json.load(get("/api/devices")) if d.get("host"))
+    phone = max((d for d in json.load(get("/api/devices")) if d.get("host")), key=lambda d: d["id"])  # the newest, if it was started anew
     ask = json.dumps({"from": laptop.id, "to": phone["id"]}).encode()
     get("/api/host", PC, ask, **{"Content-Type": "application/json"})
     find("asks this phone to be the host")
