@@ -81,7 +81,7 @@ class ComputerPage(private val a: MainActivity) : Page() {
 
     private fun address() = a.ask(R.string.enter_address, R.string.address_note, "", a.getString(R.string.address_hint), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI, R.string.connect) { typed ->
         val url = Finder.readAddress(typed)
-        if (url != null) Hub.connect(Hub.nearby.find { it.url == url } ?: Computer(Computer("", url).address, url))
+        if (url != null) Hub.connect(Hub.nearby.find { it.url == url } ?: Computer(Computer("", url).address.substringBefore(':'), url))
         if (url == null) a.getString(R.string.address_wrong) else null
     }
 

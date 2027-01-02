@@ -123,6 +123,11 @@ object Hub {
 
     private fun heard(list: List<Computer>) {
         nearby = list
+        list.find { it.url == computer?.url }?.let { // an address that was typed gets its name, and a new name shows too
+            if (chosen == computer) chosen = it
+            if (it != computer) store.computer = it
+            computer = it
+        }
         val now = chosen
         if (now == null) chosen = list.singleOrNull()
         else if (gate == Gate.UNREACHABLE && list.none { it.url == now.url }) list.find { it.name == now.name }?.let(::choose) // the router gave it another address

@@ -115,8 +115,12 @@ trip = home / "Trip"
 film, song = os.urandom(40_000_000), os.urandom(3_000_000)
 (trip / "Day 1/Ooty trip.mp4").write_bytes(film)
 (trip / "Kesariya हिन्दी.flac").write_bytes(song)
-adb("shell", "mkdir", "-p", "/sdcard/Music")
-adb("push", str(trip), "/sdcard/Music/")
+for _ in range(30):  # the storage comes a little after the rest
+    adb("shell", "mkdir", "-p", "/sdcard/Music/Trip")
+    print(adb("push", f"{trip}/.", "/sdcard/Music/Trip/"))
+    if "Kesariya" in adb("shell", "ls", "/sdcard/Music/Trip"):
+        break
+    time.sleep(2)
 print(adb("install", "-r", APK))
 adb("logcat", "-c")
 adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity")
