@@ -6,6 +6,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.res.ColorStateList
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
 import android.net.Uri
 import android.os.Build
 import android.text.InputFilter
@@ -255,10 +257,14 @@ class SettingsPage(private val a: MainActivity) : Page() {
     private fun part(name: Int) = look.text(a.getString(name), 13, look.c.muted, true).run { with(look) { top(22) } }
 
     private fun switch(does: (Boolean) -> Unit) = Switch(a).apply {
+        // Android's own track is see-through, so "on" would look much like "off"
         val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
-        trackTintList = ColorStateList(states, intArrayOf(look.c.accent, look.c.active))
-        thumbTintList = ColorStateList.valueOf(-1)
-        trackTintMode = android.graphics.PorterDuff.Mode.SRC_IN
+        trackDrawable = GradientDrawable().apply {
+            cornerRadius = look.dp(13).toFloat()
+            color = ColorStateList(states, intArrayOf(look.c.accent, look.c.active))
+            setSize(look.dp(48), look.dp(26))
+        }
+        thumbDrawable = InsetDrawable(GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(-1); setSize(look.dp(20), look.dp(20)) }, look.dp(3))
         isClickable = false // the whole row is
         isFocusable = false
         setOnCheckedChangeListener { _, on -> if (!setting) does(on) }
