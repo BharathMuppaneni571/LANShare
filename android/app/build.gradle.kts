@@ -16,7 +16,9 @@ abstract class BuildServer @Inject constructor(private val exec: ExecOperations)
     @TaskAction fun build() {
         out.get().asFile.run { deleteRecursively(); mkdirs() }
         if (cargo.get().isEmpty()) return logger.warn("warning: Rust isn't installed, so this app can't share without a computer. See android/README.md")
-        val tools = ndk.get().asFile.resolve("toolchains/llvm/prebuilt").listFiles()!!.single { it.isDirectory }.resolve("bin")
+        val ndkDir = ndk.orNull?.asFile ?: return logger.warn("warning: NDK isn't installed, so this app can't share without a computer. See android/README.md")
+        val tools = ndkDir.resolve("toolchains/llvm/prebuilt").listFiles()?.singleOrNull { it.isDirectory }?.resolve("bin")
+            ?: return logger.warn("warning: NDK toolchain not found. See android/README.md")
         val end = if (File.separatorChar == '\\') ".cmd" else ""
         for ((abi, target, clang) in listOf(
             Triple("arm64-v8a", "aarch64-linux-android", "aarch64-linux-android26-clang"),
@@ -69,10 +71,13 @@ android {
 androidComponents {
     val rust = System.getenv("PATH").split(File.pathSeparator).plus(System.getProperty("user.home") + "/.cargo/bin")
         .firstNotNullOfOrNull { dir -> listOf("cargo", "cargo.exe").map { File(dir, it) }.find(File::canExecute) }
+    val ndkDir = try { sdkComponents.ndkDirectory.orNull } catch (_: Throwable) { null }
     val server = tasks.register<BuildServer>("buildServer") {
         repo = rootDir.parentFile
-        ndk = sdkComponents.ndkDirectory
-        cargo = rust?.path.orEmpty()
+        if (rust != null && ndkDir != null) {
+            ndk.set(ndkDir)
+        }
+        cargo = if (ndkDir != null) rust?.path.orEmpty() else ""
         sources.from(rootDir.parentFile.resolve("src"), rootDir.parentFile.resolve("Cargo.toml"), rootDir.parentFile.resolve("Cargo.lock"), rootDir.parentFile.resolve("build.rs"))
         out = layout.buildDirectory.dir("server")
     }
