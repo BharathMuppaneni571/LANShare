@@ -6,6 +6,7 @@ import java.util.concurrent.TimeUnit
 import javax.net.SocketFactory
 import okhttp3.Call
 import okhttp3.ConnectionPool
+import okhttp3.ConnectionSpec
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
@@ -68,8 +69,8 @@ class Server(val url: String, private val shelf: CookieShelf, sockets: SocketFac
         private fun key(url: HttpUrl) = "${url.host}:${url.port}"
     }
 
-    /** For short questions. */
-    private val quick = OkHttpClient.Builder().socketFactory(sockets).cookieJar(jar).followRedirects(false).connectTimeout(4, TimeUnit.SECONDS).callTimeout(10, TimeUnit.SECONDS).build()
+    /** For short questions. There is no https at home, and getting ready for it takes a slow phone a while. */
+    private val quick = OkHttpClient.Builder().connectionSpecs(listOf(ConnectionSpec.CLEARTEXT)).socketFactory(sockets).cookieJar(jar).followRedirects(false).connectTimeout(4, TimeUnit.SECONDS).callTimeout(10, TimeUnit.SECONDS).build()
 
     /** For files: a paused film may stand still for hours. The ping notices when the Wi-Fi is gone. */
     internal val patient = quick.newBuilder().callTimeout(0, TimeUnit.SECONDS).readTimeout(0, TimeUnit.SECONDS).writeTimeout(0, TimeUnit.SECONDS)

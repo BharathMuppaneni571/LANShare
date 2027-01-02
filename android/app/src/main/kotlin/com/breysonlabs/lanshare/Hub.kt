@@ -214,7 +214,7 @@ object Hub {
     }
 
     private fun heard(all: List<Computer>) {
-        val list = all.filter { it.url != own.address() } // this phone hears itself too
+        val list = all.filter { !own.mine(it.url) } // this phone hears itself too
         nearby = list
         list.find { it.url == computer?.url }?.let { // an address that was typed gets its name, and a new name shows too
             if (chosen == computer) chosen = it
@@ -241,7 +241,7 @@ object Hub {
 
     fun pair(url: String) {
         val c = nearby.find { it.url == url } ?: Computer(Computer("", url).address.substringBefore(':'), url)
-        if (url == own.address()) return
+        if (own.mine(url)) return
         if (at?.url == url && there == true) return Screens.only(Screen.Home, Screen.Paired)
         if (at?.url != url && (shares.isNotEmpty() || serving)) pairAsk = c else pairNow(c)
         changed()
@@ -436,7 +436,7 @@ object Hub {
     /** The host handed over to another device. */
     private fun follow(url: String) {
         if (!Finder.isHome(url) || url == at?.url) return
-        if (url == own.address()) return if (becoming) settle(thisPhone, null, ownServer) else Unit
+        if (own.mine(url)) return if (becoming) settle(thisPhone, null, ownServer) else Unit
         val home = computer ?: return
         if (url == home.url) return settle(home, null, reach(home))
         val (pin, name, temporary) = Triple(at?.url?.let(store::pin), store.phone, standing != null)

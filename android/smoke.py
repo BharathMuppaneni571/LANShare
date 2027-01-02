@@ -60,6 +60,8 @@ def find(words, seconds=20):
     end = time.time() + seconds
     while time.time() < end:
         now = screen()
+        if any("isn't responding" in s[0] for s in now) and words != "Wait":
+            tap("Wait")
         for exact in (True, False):
             for s in now:
                 if s[0].lower() == words.lower() if exact else words.lower() in s[0].lower():
@@ -251,6 +253,17 @@ def check(what, fine):
 failures = []
 
 
+def froze():
+    """Did the app keep Android waiting? Then what its main thread was doing is in there."""
+    said = adb("shell", "dumpsys", "dropbox", "--print", "data_app_anr")
+    for one in said.split("========================================")[1:]:
+        if APP in one:
+            lines = one.splitlines()
+            at = next((i for i, l in enumerate(lines) if l.startswith('"main"')), 0)
+            print("!!! frozen", *lines[:30], "...", *lines[at:at + 45], sep="\n")
+            failures.append("the app was frozen for a while")
+
+
 @contextlib.contextmanager
 def part(name):
     """One that fails doesn't keep the others from being tried."""
@@ -377,8 +390,9 @@ with part("what others share"):
     check("the film plays", played)
     back()
     tap("Evening.wav")
-    find("0:03", 30)
+    time.sleep(8)
     show("3 song")
+    check("the song plays", any(re.fullmatch(r"0:(0[3-9]|[1-3]\d)", s[0]) for s in screen()))
     adb("shell", "input", "keyevent", "KEYCODE_HOME")
     time.sleep(3)
     check("music goes on with the app closed", "Listening to Evening.wav" in adb("shell", "dumpsys", "notification", "--noredact"))
@@ -635,6 +649,7 @@ crash = [l for l in adb("logcat", "-d", "-b", "crash").splitlines() if l.strip()
 print("\n".join(crash[:60]))
 if any(APP in l for l in crash):
     sys.exit("FAILED: the app crashed")
+froze()
 if failures:
     sys.exit("FAILED:\n" + "\n".join(failures))
 print("\nALL FINE")

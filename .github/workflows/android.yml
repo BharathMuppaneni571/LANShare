@@ -96,7 +96,7 @@ jobs:
           cat emulator.log
           exit 1
       - name: Try the app
-        timeout-minutes: 15
+        timeout-minutes: 25
         run: |
           chmod +x lanshare
           python3 android/smoke.py lanshare-android.apk ./lanshare pictures
@@ -140,7 +140,7 @@ jobs:
           cat emulator.log
           exit 1
       - name: Try the app
-        timeout-minutes: 15
+        timeout-minutes: 25
         run: |
           chmod +x lanshare
           python3 android/store.py lanshare-android.apk ./lanshare pictures

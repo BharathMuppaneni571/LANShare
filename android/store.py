@@ -67,7 +67,11 @@ for _ in range(40):  # the storage comes a little after the rest
 adb("shell", "settings", "put", "system", "screen_off_timeout", "1800000")
 adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
 adb("shell", "wm", "dismiss-keyguard")
-print(adb("install", "-r", APK))
+for _ in range(40):  # a phone that has just started is busy for a while
+    load = adb("shell", "cat", "/proc/loadavg")
+    if float(load.split()[0]) < 5: break
+    time.sleep(3)
+print("load", load, adb("install", "-r", APK))
 adb("shell", "wm", "size", "1080x1920")
 adb("shell", "wm", "density", "420")
 adb("shell", "cmd", "uimode", "night", "no")
@@ -109,7 +113,8 @@ adb("push", str(SAMPLES / "Night camp.mp4"), "/sdcard/Pictures/Trip/")
 adb("shell", 'truncate -s 180M "/sdcard/Pictures/Trip/Night camp.mp4"')
 
 adb("shell", "am", "start", "-W", "-a", "android.intent.action.VIEW", "-c", "android.intent.category.BROWSABLE", "-d", f"lanshare://10.0.2.2:{ROUTER}")
-find("asks for its PIN")
+try: find("asks for its PIN", 60)
+except SystemExit: froze(); raise
 adb("shell", "input", "text", "4321")
 tap("OK")
 find("Paired with Living room PC")
@@ -227,6 +232,7 @@ with part("host"):
     find("Kitchen tablet")
     shot("08-settings")
 
+froze()
 if failures:
     sys.exit("FAILED:\n" + "\n".join(failures))
 print("\nSTORE FINE")
