@@ -57,6 +57,13 @@ class Finder(private val changed: (List<Computer>) -> Unit) : Closeable {
             return Computer((m["name"] as? String)?.take(60)?.ifBlank { null } ?: "LAN Share", "http://${from.hostAddress}:$port")
         }
 
+        /** An address on the home network, which is the only kind that a QR code or another device may send this phone to. */
+        fun isHome(url: String): Boolean {
+            val m = Regex("""http://(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3}):(\d{1,5})""").matchEntire(url) ?: return false
+            val (a, b, c, d, port) = m.destructured.toList().map(String::toInt)
+            return maxOf(a, b, c, d) < 256 && port in 1..65535 && (a == 10 || a == 192 && b == 168 || a == 172 && b in 16..31 || a == 169 && b == 254)
+        }
+
         /** What someone typed, as an address: "192.168.0.103" or "192.168.0.103:8080" or a whole web address. */
         fun readAddress(typed: String): String? {
             val t = typed.trim().removePrefix("http://").trimEnd('/')

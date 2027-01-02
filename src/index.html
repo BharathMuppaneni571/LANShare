@@ -37,6 +37,10 @@
   #awake { max-width: 1040px; margin: 0 auto; padding: 0 16px 10px; display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: none; color: var(--muted); font: inherit; font-size: .85rem; text-align: left; }
   #awake.off { color: var(--danger); cursor: pointer; }
   #awake svg { width: 16px; height: 16px; flex: none; }
+  .app-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 14px 16px; margin-bottom: 24px; border-radius: 18px; background: var(--soft); }
+  .app-bar > span:nth-child(2) { flex: 1; min-width: 150px; }
+  .app-bar .sub { display: block; }
+  .open-app[hidden], .app-bar[hidden] { display: none; }
   #offline { padding: 8px 16px; text-align: center; background: var(--danger); color: #fff; font-size: .9rem; }
   .chip { display: inline-flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; border-radius: 99px; background: var(--soft); color: var(--accent); font-size: .85rem; font-weight: 550; }
   .chip .dot { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 0 3px #22c55e33; }
@@ -218,6 +222,7 @@
 
 <main>
   <section id="homeView">
+    <div class="app-bar" id="appBar" hidden><span class="logo" data-i="wifi"></span><span><b>Have the LAN Share app?</b><span class="sub" id="appBarSub"></span></span><a class="btn primary open-app">Open in the app</a><button class="icon-btn" id="appBarClose" aria-label="Hide this" data-i="x"></button></div>
     <div class="row-between"><h1>Nearby devices</h1><span class="note">You appear as <b id="meName"></b> · <button class="linkish" id="rename">Rename</button></span></div>
     <p class="lead">Tap a device to send it files. They go straight to it, after it accepts.</p>
     <div class="grid" id="devices" style="margin-bottom:28px"></div>
@@ -332,6 +337,7 @@
     <input type="password" id="pinIn" inputmode="numeric" autocomplete="current-password" aria-label="PIN" required>
     <button class="btn primary"><span data-i="lock"></span>Unlock</button>
     <p class="note" id="pinErr" role="alert" style="color:var(--danger)"></p>
+    <a class="note open-app" hidden>Open in the LAN Share app instead</a>
   </form>
 </dialog>
 
@@ -340,6 +346,7 @@
     <h2 style="justify-content:center"><span id="joinTitle">Waiting to be let in</span></h2>
     <div class="waiting" id="joinWait"></div>
     <p class="note" id="joinNote" role="status"></p>
+    <a class="note open-app" hidden>Open in the LAN Share app instead</a>
   </div>
 </dialog>
 
@@ -660,8 +667,8 @@ async function load() {
     $('#list').replaceChildren(li);
   }
 }
-const getJSON = async url => {
-  const r = await fetch(url, { signal: AbortSignal.timeout(30000) });
+const getJSON = async (url, patience = 30000) => {
+  const r = await fetch(url, { signal: AbortSignal.timeout(patience) });
   if (r.status === 404) throw Object.assign(new Error('gone'), { gone: true });
   if (r.status === 401) showPin();
   if (r.status === 423) askToJoin();
@@ -860,11 +867,12 @@ async function copyText(text) {
   }
   toast('Copied');
 }
-let pollFails = 0, clipData = [], clipLast = -1, clipSeen = +localStorage.clipSeen || 0;
+let pollFails = 0, nextHomes = [], clipData = [], clipLast = -1, clipSeen = +localStorage.clipSeen || 0;
 async function pollClips() {
   try {
-    const { url, texts } = await getJSON('/api/text');
+    const { url, texts, next } = await getJSON('/api/text', 8000); // a computer that was switched off doesn't say no
     pollFails = 0; $('#offline').hidden = true;
+    nextHomes = next || [];
     $('#qrUrl').textContent = url;
     const newest = texts.at(-1)?.id || 0;
     if (newest === clipLast && texts.length === clipData.length) return;
@@ -873,8 +881,14 @@ async function pollClips() {
     clipData = texts; clipLast = newest;
     renderClips();
   } catch (e) { // no answer at all (an HTTP error is an answer); the next poll retries
-    if (e.name !== 'Error' && ++pollFails >= 2) $('#offline').hidden = false;
+    if (e.name === 'Error' || ++pollFails < 2) return;
+    $('#offline').hidden = false;
+    if (!$('#mine .chip')) moveOn(); // what this page shares needs it to stay, for when the computer comes back
   }
+}
+// A phone with the app serves its files itself once the computer is gone (or the computer is back, and the phone stopped).
+function moveOn() {
+  for (const url of nextHomes) fetch(`${url}/icon-192.png`, { mode: 'no-cors', cache: 'no-store' }).then(() => { location.href = url; }, () => {});
 }
 function renderClips() {
   if ($('#clipDlg').open) { clipSeen = clipLast; localStorage.clipSeen = clipSeen; }
@@ -946,12 +960,16 @@ function onDeviceMsg(m) {
     else { delete outgoing[m.id]; toast(`${o.to} declined.`); }
   }
   else if (m.type === 'pull') sendOne(m);
+  else if (m.type === 'moved') { // the phone that LAN Share ran on handed over to another device
+    toast($('#mine .chip') ? 'LAN Share moved to another device. Share your files again there.' : 'LAN Share moved to another device. Going there…');
+    setTimeout(() => { location.href = m.url; }, 1500); // time to get there, and to read this
+  }
 }
 
 function renderDevices(devices) {
   $('#meName').textContent = myName();
   // kind "server" = the computer running LAN Share: always there, no page needs to be open (pointless from itself)
-  const others = devices.filter(d => d.id !== myId && !(d.kind === 'server' && settings.local));
+  const others = devices.filter(d => d.id !== myId && !d.hidden && !(d.kind === 'server' && settings.local));
   $('#devices').replaceChildren(...others.map(d => {
     const a = el('a', null, { href: '#', className: 'card device', ariaLabel: `Send files to ${d.name}`, onclick: e => { e.preventDefault(); pickFor(d); } });
     const hint = el('span', null, { className: 'send-hint' });
@@ -1204,6 +1222,22 @@ async function loadSettings() {
   if ($('#setDlg').open) renderSettings();
 }
 const settingsReady = loadSettings();
+
+// ---- on an Android phone, the QR code opens this page; the app takes it from here ----
+if (/Android/.test(navigator.userAgent)) {
+  const without = new URLSearchParams(location.search).has('noapp'); // the browser came back: it's not on this phone
+  if (without) { localStorage.noApp = 1; history.replaceState(null, '', '/'); setTimeout(() => toast('The LAN Share app isn’t on this phone. This page works without it.'), 500); }
+  const back = encodeURIComponent(`${location.origin}/?noapp`);
+  for (const a of document.querySelectorAll('.open-app')) {
+    a.href = `intent://${location.host}/#Intent;scheme=lanshare;package=com.breysonlabs.lanshare;S.browser_fallback_url=${back};end`;
+    a.hidden = !!localStorage.noApp;
+  }
+  settingsReady.then(() => {
+    $('#appBarSub').textContent = `It pairs with ${settings.name || 'this computer'} by itself`;
+    $('#appBar').hidden = !!localStorage.noApp || !!settings.local;
+  });
+  $('#appBarClose').onclick = () => { localStorage.noApp = 1; $('#appBar').hidden = true; };
+}
 function renderSettings() {
   const s = settings;
   $('#setFolders').replaceChildren(...(s.folders || []).map(f => {

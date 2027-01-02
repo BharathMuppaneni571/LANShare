@@ -3,6 +3,7 @@
 
     <!-- choosing the computer -->
     <string name="choose_title">Choose your computer</string>
+    <string name="connection">Connection</string>
     <string name="choose_note">Computers running LAN Share on this Wi-Fi</string>
     <string name="looking">Looking for computers…</string>
     <string name="looking_note">Open LAN Share on your computer. It has to be on the same Wi-Fi as this phone.</string>
@@ -18,6 +19,181 @@
     <string name="waiting">Waiting for a yes on %s. Allow this phone in LAN Share there.</string>
     <string name="refused">%s didn\'t let this phone in.</string>
     <string name="unreachable">%s doesn\'t answer. Check that LAN Share is open there and that both are on the same Wi-Fi.</string>
+
+    <string name="this_phone">This phone</string>
+    <string name="this_phone_note">No computer needed</string>
+
+    <!-- the tabs -->
+    <string name="home">Home</string>
+    <string name="notes">Notes</string>
+    <string name="settings">Settings</string>
+    <string name="back">Back</string>
+
+    <!-- who is here, and what they share -->
+    <string name="nearby">Nearby devices</string>
+    <string name="tap_to_send">Tap one to send files</string>
+    <string name="nobody_here">No other device is here right now. Open LAN Share on it, in the app or in its browser.</string>
+    <string name="phone">Phone</string>
+    <string name="computer">Computer</string>
+    <string name="by_others">Shared by others</string>
+    <string name="from">From %s</string>
+    <string name="on">On %s</string>
+    <string name="nothing_shared">Nobody else shares anything yet.</string>
+    <string name="looking_up">Looking…</string>
+    <string name="you_share">You share</string>
+    <string name="nothing_yet">Nothing yet</string>
+    <string name="tap_to_share">Tap to share</string>
+    <string name="nobody_now">Nobody uses it now</string>
+    <plurals name="people">
+        <item quantity="one">%d person uses it</item>
+        <item quantity="other">%d people use it</item>
+    </plurals>
+    <plurals name="things">
+        <item quantity="one">%d thing</item>
+        <item quantity="other">%d things</item>
+    </plurals>
+    <string name="downloads">Downloads</string>
+    <string name="none_now">Nothing now</string>
+    <plurals name="on_the_way">
+        <item quantity="one">%d on the way</item>
+        <item quantity="other">%d on the way</item>
+    </plurals>
+    <plurals name="files_ready">
+        <item quantity="one">%d is ready</item>
+        <item quantity="other">%d are ready</item>
+    </plurals>
+    <string name="no_answer">%s doesn\'t answer</string>
+    <string name="no_answer_note">It may be off, or on another Wi-Fi. This goes on by itself when it\'s back.</string>
+    <string name="use_this_phone">Use this phone</string>
+    <string name="choose_other">Choose another</string>
+    <string name="other_took_over">%s is off, so another phone took over:</string>
+    <string name="another_phone">Another phone</string>
+    <string name="just_now">just now</string>
+
+    <!-- a folder -->
+    <string name="search_in">Search in %s</string>
+    <string name="all">All</string>
+    <string name="videos">Videos</string>
+    <string name="music">Music</string>
+    <string name="photos">Photos</string>
+    <string name="other">Other</string>
+    <string name="folder">Folder</string>
+    <string name="stopped_at">stopped at %s</string>
+    <string name="empty_here">There\'s nothing of this kind in here.</string>
+    <string name="nothing_found">Nothing found.</string>
+    <string name="not_loaded">This folder couldn\'t be loaded.</string>
+    <string name="not_shared_now">This isn\'t shared right now.</string>
+    <string name="try_again">Try again</string>
+    <string name="download">Download</string>
+    <string name="download_all">Download %s</string>
+    <string name="download_all_ask">Download everything in %s to this phone?</string>
+
+    <!-- playing -->
+    <string name="play">Play</string>
+    <string name="pause">Pause</string>
+    <string name="back_ten">Back 10 seconds</string>
+    <string name="on_ten">On 10 seconds</string>
+    <string name="place_in_it">Position</string>
+    <string name="full">Full screen</string>
+    <string name="loading">Loading…</string>
+    <string name="next_in">Next in %s</string>
+    <string name="send_to_any">Send to…</string>
+    <string name="cant_play">This phone\'s player can\'t play this file</string>
+    <string name="cant_play_note">Another app, such as VLC, often can.</string>
+    <string name="other_app">Open in another app</string>
+    <string name="no_app">No app on this phone opens this.</string>
+    <string name="no_picture">This picture couldn\'t be shown.</string>
+
+    <!-- files that come and go -->
+    <string name="saved_where">Saved in Downloads, in the LAN Share folder</string>
+    <string name="no_downloads">What you download or receive shows up here.</string>
+    <string name="done">Done</string>
+    <string name="goes_on">Goes on by itself if the Wi-Fi drops for a while.</string>
+    <string name="stop_one_download">Stop downloading %s</string>
+    <string name="of">%1$s of %2$s</string>
+    <string name="of_files">%1$s of %2$s</string>
+    <string name="waits">Waiting for the Wi-Fi or the other device</string>
+    <string name="failed">Didn\'t work</string>
+    <string name="no_room">This phone has no room left for that.</string>
+    <string name="send_to">Send to %s</string>
+    <string name="send_note">It\'s asked first</string>
+    <string name="send_note_computer">Saved in its Downloads</string>
+    <string name="pick_to_send">Pick the files that you want to send.</string>
+    <string name="add_files">Add files</string>
+    <string name="and_more">and %s more</string>
+    <string name="too_many">That\'s more than 1,000 files. Share the folder instead.</string>
+    <string name="waits_for_yes">Waiting for %s to accept</string>
+    <string name="declined">%s didn\'t want it</string>
+    <string name="sent">Sent</string>
+    <string name="gone_device">%s isn\'t there any more.</string>
+    <plurals name="wants_to_send">
+        <item quantity="one">wants to send you %s file</item>
+        <item quantity="other">wants to send you %s files</item>
+    </plurals>
+    <plurals name="files_from">
+        <item quantity="one">%1$s file from %2$s</item>
+        <item quantity="other">%1$s files from %2$s</item>
+    </plurals>
+    <string name="accept">Accept</string>
+    <string name="decline">Decline</string>
+
+    <!-- notes -->
+    <string name="notes_note">Links and text, on every device here</string>
+    <string name="notes_gone">Notes are gone when LAN Share stops.</string>
+    <string name="no_notes">Nothing here yet. Write a note or paste a link, and every device here sees it.</string>
+    <string name="write_note">Write a note or paste a link</string>
+    <string name="send">Send</string>
+    <string name="note_failed">The note couldn\'t be sent.</string>
+    <string name="someone">Someone</string>
+    <string name="copy">Copy</string>
+    <string name="copied">Copied</string>
+    <string name="clear_all">Clear all</string>
+    <string name="clear_notes">Clear all notes, for every device?</string>
+
+    <!-- settings -->
+    <string name="when_host">When this phone is the host</string>
+    <string name="standing_rules">While it stands in for %s, the PIN and approval of that computer count.</string>
+    <string name="pin_note">Asked once on each device</string>
+    <string name="pin_ask">4 to 12 digits. Leave it empty for no PIN.</string>
+    <string name="pin_hint">No PIN</string>
+    <string name="pin_wrong">4 to 12 digits</string>
+    <plurals name="digits">
+        <item quantity="one">%d digit</item>
+        <item quantity="other">%d digits</item>
+    </plurals>
+    <string name="off">Off</string>
+    <string name="approve">Approve new devices</string>
+    <string name="approve_note">Each one waits until you allow it</string>
+    <string name="tv">Watch on TV</string>
+    <string name="tv_note">Lets TVs here play what you share</string>
+    <string name="name">Name</string>
+    <string name="accept_files">Accept files</string>
+    <string name="accept_files_note">Others can send files to this phone</string>
+    <string name="host">Connected to</string>
+    <string name="host_note">A computer, or this phone itself</string>
+
+    <!-- pairing and handing over -->
+    <string name="paired">Paired with %s</string>
+    <string name="paired_note">This phone remembers it from now on.</string>
+    <string name="see_shared">See what is shared</string>
+    <string name="pair_moves">Connect to this one instead?</string>
+    <string name="pair_moves_note">What you share moves there too.</string>
+    <string name="who_hosts">Who should be the host?</string>
+    <string name="all_move">Everyone moves along by themselves.</string>
+    <string name="host_stays">Your own folders stay shared from this phone. If the other device can\'t take over, you stay the host.</string>
+    <string name="runs_lanshare">Runs LAN Share</string>
+    <string name="has_app">Has the LAN Share app</string>
+    <string name="no_other_host">No other device can be the host right now. Open LAN Share on a computer, or the LAN Share app on another phone.</string>
+    <string name="just_connect">Connect to something else</string>
+    <string name="hand_over">Hand over</string>
+    <string name="hand_over_to">Hand over to %s</string>
+    <string name="stay_host">Stay the host</string>
+    <string name="waiting_for">Waiting for a yes on %s</string>
+    <string name="declined_host">%s didn\'t take over, so this phone is still the host.</string>
+    <string name="asks_to_host">asks this phone to be the host</string>
+    <string name="asks_to_host_note">Everyone then connects to this phone. You can hand it over again at any time.</string>
+    <string name="no_pin_there">has no PIN</string>
+    <string name="no_pin_there_note">Anyone on this Wi-Fi could open your files there. This phone asks for a PIN.</string>
 
     <!-- picking what to share -->
     <string name="pick_title">Share from this phone</string>
@@ -43,6 +219,14 @@
     </plurals>
     <string name="can_lock">You can lock the phone or play music.</string>
     <string name="reconnecting">Waiting for %s to come back. Sharing goes on by itself.</string>
+    <string name="starting">Starting LAN Share on this phone…</string>
+    <string name="not_started">LAN Share couldn\'t start on this phone.</string>
+    <string name="open_address">Open this address on any device here, or find this phone on your TV:</string>
+    <string name="took_over">%s is off, so this phone took over. Open pages move here by themselves, or open:</string>
+    <string name="no_wifi">Connect to Wi-Fi first</string>
+    <string name="wants_in">%s wants to connect</string>
+    <string name="allow">Allow</string>
+    <string name="refuse">Don\'t allow</string>
     <string name="right_now">Right now</string>
     <string name="nobody">Nobody is using your files at the moment.</string>
     <string name="watching">Watching %s</string>
@@ -59,7 +243,13 @@
     <!-- the notification -->
     <string name="running">LAN Share is running in the background</string>
     <string name="sharing">Sharing %s</string>
+    <string name="sharing_at">Sharing %1$s at %2$s</string>
     <string name="list_and">%1$s and %2$s</string>
+    <string name="hosting_at">This phone is the host at %s</string>
+    <string name="moving">Files are on their way</string>
+    <string name="ready">Connected</string>
+    <string name="stop">Stop</string>
+    <string name="channel_asks">Someone wants to send files</string>
     <string name="stop_sharing">Stop sharing</string>
     <string name="open">Open</string>
     <string name="channel">Sharing in the background</string>

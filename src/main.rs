@@ -12,9 +12,9 @@ mod discover;
 mod dlna;
 mod media;
 mod resume;
-#[cfg(not(target_env = "musl"))]
+#[cfg(not(any(target_env = "musl", target_os = "android")))]
 mod update;
-#[cfg(not(target_env = "musl"))]
+#[cfg(not(any(target_env = "musl", target_os = "android")))]
 mod window;
 
 use axum::{
@@ -55,6 +55,7 @@ struct Peer {
     files: HashMap<String, u64>, // relative path -> size
     key: Option<String>,         // the browser's, see access.rs
     parts: bool,                 // its page can send a part of a file; pages from before 0.1.2 can't
+    next: Option<String>,        // where its files will be when this computer goes away: the phone app then serves them itself
     tx: mpsc::UnboundedSender<String>,
 }
 
@@ -116,9 +117,10 @@ struct AppState {
     access: access::Access,
     activity: activity::Activity,
     partials: Mutex<HashMap<String, Arc<resume::Partial>>>,
-    #[cfg(not(target_env = "musl"))]
+    #[cfg(not(any(target_env = "musl", target_os = "android")))]
     updates: update::Updates,
     next_id: AtomicU64,
+    host_ask: Mutex<Option<(u64, u64)>>, // the phone app that wants to hand over being the host, and the one it asked
     window: AtomicU64, // the app window's device id, 0 without one; other devices see "this computer" instead
     on_change: Hook,   // tells the app window to redraw
     on_show: Hook,     // brings the app window to the front
@@ -237,6 +239,7 @@ struct Share {
     kind: &'static str, // "disk" | "ftp" | "device"
     upload: bool,
     delete: bool,
+    mine: bool, // from the device that asks
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -323,9 +326,15 @@ fn main() {
     }
     config::save(&cfg);
 
+    #[cfg(target_os = "android")] // the phone app holds the other end: when it's gone, so is this
+    std::thread::spawn(|| {
+        let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+        std::process::exit(0);
+    });
+
     let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
     let state = Arc::new(AppState::new(cfg));
-    #[cfg(not(target_env = "musl"))]
+    #[cfg(not(any(target_env = "musl", target_os = "android")))]
     if windowed && window::has_screen() {
         // a Linux desktop without the libraries for a window makes the toolkit panic
         let run = std::panic::AssertUnwindSafe(|| window::run(state.clone(), rt.handle().clone(), background, updated));
@@ -365,7 +374,7 @@ fn running(port: u16) -> Option<String> {
 }
 
 /// Opening another version while one runs would only show the old one again, so offer to change over.
-#[cfg(not(target_env = "musl"))]
+#[cfg(not(any(target_env = "musl", target_os = "android")))]
 fn replace(port: u16) -> bool {
     use rfd::{MessageButtons, MessageDialog, MessageDialogResult};
     let yes = window::has_screen() && MessageDialog::new()
@@ -375,11 +384,11 @@ fn replace(port: u16) -> bool {
         .show() == MessageDialogResult::Yes;
     yes && take_over(port)
 }
-#[cfg(target_env = "musl")]
+#[cfg(any(target_env = "musl", target_os = "android"))]
 fn replace(_: u16) -> bool { false }
 
 /// Makes the running one quit, and waits until it's gone.
-#[cfg(not(target_env = "musl"))]
+#[cfg(not(any(target_env = "musl", target_os = "android")))]
 fn take_over(port: u16) -> bool {
     ask_running(port, "/api/settings", "Content-Type: application/json", r#"{"quit":true}"#);
     (0..25).any(|_| {
@@ -405,7 +414,7 @@ async fn watch_network(s: St) {
             *s.url.write().unwrap() = lan_url(ip, s.port);
             s.changed();
             // shortcut: assumes the router is x.x.x.1; use --ftp for anything else
-            if let Some(IpAddr::V4(me)) = ip {
+            if let Some(IpAddr::V4(me)) = ip.filter(|_| !cfg!(target_os = "android")) { // a phone shares only what was picked on it
                 let [a, b, c, _] = me.octets();
                 let router = format!("{a}.{b}.{c}.1");
                 let new = s.ftp.read().unwrap().iter().all(|f| !f.addr.starts_with(&format!("{router}:")));
@@ -495,6 +504,9 @@ fn router(state: St) -> Router {
         .route("/api/send", post(send_offer))
         .route("/api/send/{id}/answer", post(send_answer))
         .route("/api/send/{id}/{i}", get(send_pull))
+        .route("/api/host", post(host_ask))
+        .route("/api/host/answer", post(host_answer))
+        .route("/api/moved", post(moved))
         .route("/relay/{id}", post(relay))
         .merge(dlna::routes(state.clone()))
         .layer(middleware::from_fn_with_state(state.clone(), activity::track))
@@ -795,7 +807,10 @@ struct SinceQ {
 
 async fn texts_since(State(s): State<St>, Query(q): Query<SinceQ>) -> Json<serde_json::Value> {
     let texts: Vec<Text> = s.texts.lock().unwrap().iter().filter(|t| t.id > q.since).cloned().collect();
-    Json(serde_json::json!({ "url": s.url(), "texts": texts }))
+    let mut next: Vec<String> = s.peers.lock().unwrap().values().filter_map(|p| p.next.clone()).collect();
+    next.sort();
+    next.dedup();
+    Json(serde_json::json!({ "url": s.url(), "texts": texts, "next": next }))
 }
 
 #[derive(Deserialize)]
@@ -866,19 +881,26 @@ fn parse_id(s: &str) -> Result<(char, u64), StatusCode> {
     Ok((kind, n))
 }
 
-async fn shares(State(s): State<St>, ConnectInfo(addr): ConnectInfo<SocketAddr>) -> Json<Vec<Share>> {
-    Json(all_shares(&s, s.can_delete(addr.ip())))
+async fn shares(State(s): State<St>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap) -> Json<Vec<Share>> {
+    let mut all = all_shares(&s, s.can_delete(addr.ip()));
+    if let Some(key) = access::key(&headers) {
+        let peers = s.peers.lock().unwrap();
+        for share in &mut all {
+            share.mine = parse_id(&share.id).is_ok_and(|(kind, i)| kind == 'p' && peers.get(&i).is_some_and(|p| p.key.as_ref() == Some(&key)));
+        }
+    }
+    Json(all)
 }
 
 fn all_shares(s: &AppState, delete: bool) -> Vec<Share> {
     let upload = s.upload();
     let mut v: Vec<Share> = s.disk.read().unwrap().iter()
-        .map(|d| Share { id: format!("d{}", d.id), name: d.name.clone(), kind: "disk", upload, delete })
+        .map(|d| Share { id: format!("d{}", d.id), name: d.name.clone(), kind: "disk", upload, delete, mine: false })
         .collect();
     v.extend(s.ftp.read().unwrap().iter().enumerate()
-        .map(|(i, f)| Share { id: format!("f{i}"), name: f.name.clone(), kind: "ftp", upload, delete }));
+        .map(|(i, f)| Share { id: format!("f{i}"), name: f.name.clone(), kind: "ftp", upload, delete, mine: false }));
     v.extend(s.peers.lock().unwrap().iter()
-        .map(|(id, p)| Share { id: format!("p{id}"), name: p.name.clone(), kind: "device", upload: false, delete: false }));
+        .map(|(id, p)| Share { id: format!("p{id}"), name: p.name.clone(), kind: "device", upload: false, delete: false, mine: false }));
     v
 }
 
@@ -1124,6 +1146,11 @@ async fn create_unique(p: &FsPath) -> std::io::Result<(tokio::fs::File, PathBuf)
     Err(std::io::Error::other("too many copies with this name"))
 }
 
+#[cfg(not(target_os = "android"))]
+fn to_trash(path: &FsPath) -> Result<(), trash::Error> { trash::delete(path) }
+#[cfg(target_os = "android")] // the phone app shares no folders in here, so there's nothing to delete
+fn to_trash(_: &FsPath) -> Result<(), ()> { Err(()) }
+
 async fn upload_file(State(s): State<St>, Path((share, path)): Path<(String, String)>, body: Body) -> Result<String, (StatusCode, &'static str)> {
     if !s.upload() {
         return Err((StatusCode::FORBIDDEN, "Uploads are off. Turn them on in Settings on the computer running LAN Share"));
@@ -1154,7 +1181,7 @@ async fn delete_file(State(s): State<St>, ConnectInfo(addr): ConnectInfo<SocketA
             if !target.exists() {
                 return Err((StatusCode::NOT_FOUND, "It's already gone"));
             }
-            tokio::task::spawn_blocking(move || trash::delete(&target)).await.ok().and_then(|r| r.ok())
+            tokio::task::spawn_blocking(move || to_trash(&target)).await.ok().and_then(|r| r.ok())
                 .ok_or((StatusCode::INTERNAL_SERVER_ERROR, "Couldn't delete it (is it open in another program?)"))?;
             println!("Moved to Recycle Bin: {path}  (by {})", addr.ip());
         }
@@ -1404,18 +1431,26 @@ struct WsQ {
     name: String,
     #[serde(default)]
     parts: u8,
+    next: Option<String>,
 }
 
-async fn ws(State(s): State<St>, Query(q): Query<WsQ>, headers: HeaderMap, up: WebSocketUpgrade) -> Response {
+async fn ws(State(s): State<St>, ConnectInfo(addr): ConnectInfo<SocketAddr>, Query(mut q): Query<WsQ>, headers: HeaderMap, up: WebSocketUpgrade) -> Response {
     let key = access::key(&headers);
+    q.next = q.next.filter(|url| own_address(url, addr.ip()));
     up.on_upgrade(move |sock| peer_session(s, q, key, sock))
+}
+
+/// Open pages go to this address by themselves, so a device may only name its own. The app on this phone may name the computer it stands in for.
+fn own_address(url: &str, ip: IpAddr) -> bool {
+    let Some((host, port)) = url.strip_prefix("http://").and_then(|u| u.rsplit_once(':')) else { return false };
+    port.parse::<u16>().is_ok() && host.parse::<std::net::Ipv4Addr>().is_ok_and(|h| ip == h || ip.is_loopback())
 }
 
 /// One websocket = one browser share. It lives exactly as long as the connection.
 async fn peer_session(s: St, q: WsQ, key: Option<String>, sock: WebSocket) {
     let id = s.next_id.fetch_add(1, Ordering::Relaxed);
     let (tx, rx) = mpsc::unbounded_channel();
-    s.peers.lock().unwrap().insert(id, Peer { name: q.name, files: HashMap::new(), key, parts: q.parts == 1, tx });
+    s.peers.lock().unwrap().insert(id, Peer { name: q.name, files: HashMap::new(), key, parts: q.parts == 1, next: q.next, tx });
     pump(sock, rx, |t| {
         if let Ok(files) = serde_json::from_str::<HashMap<String, u64>>(t) {
             if let Some(p) = s.peers.lock().unwrap().get_mut(&id) { p.files = files }
@@ -1456,6 +1491,8 @@ struct Device {
     kind: String, // "phone" | "computer"
     key: Option<String>, // the browser's, see access.rs
     ip: Option<IpAddr>,
+    host: bool,   // the phone app, which can run LAN Share itself
+    hidden: bool, // doesn't take files
     tx: mpsc::UnboundedSender<String>,
 }
 
@@ -1477,6 +1514,10 @@ struct DeviceQ {
     name: String,
     #[serde(default)]
     kind: String,
+    #[serde(default)]
+    host: u8,
+    #[serde(default)]
+    hidden: u8,
 }
 
 async fn device_ws(State(s): State<St>, ConnectInfo(addr): ConnectInfo<SocketAddr>, Query(q): Query<DeviceQ>, headers: HeaderMap, up: WebSocketUpgrade) -> Response {
@@ -1488,7 +1529,7 @@ async fn device_session(s: St, q: DeviceQ, key: Option<String>, ip: IpAddr, sock
     let id = s.next_id.fetch_add(1, Ordering::Relaxed);
     let (tx, rx) = mpsc::unbounded_channel();
     let _ = tx.send(serde_json::json!({ "type": "hello", "id": id, "build": BUILD }).to_string());
-    let device = Device { name: q.name.trim().chars().take(60).collect(), kind: q.kind.chars().take(20).collect(), key, ip: Some(ip), tx };
+    let device = Device { name: q.name.trim().chars().take(60).collect(), kind: q.kind.chars().take(20).collect(), key, ip: Some(ip), host: q.host == 1, hidden: q.hidden == 1, tx };
     s.devices.lock().unwrap().insert(id, device);
     s.changed();
     pump(sock, rx, |_| {}).await;
@@ -1500,7 +1541,7 @@ async fn device_session(s: St, q: DeviceQ, key: Option<String>, ip: IpAddr, sock
 async fn devices(State(s): State<St>) -> Json<serde_json::Value> {
     let window = s.window.load(Ordering::Relaxed);
     let mut list: Vec<_> = s.devices.lock().unwrap().iter().filter(|(id, _)| **id != window)
-        .map(|(id, d)| serde_json::json!({ "id": id, "name": d.name, "kind": d.kind }))
+        .map(|(id, d)| serde_json::json!({ "id": id, "name": d.name, "kind": d.kind, "host": d.host, "hidden": d.hidden }))
         .collect();
     if s.cfg.lock().unwrap().inbox {
         // id 0 = the computer running LAN Share; files sent to it are saved without needing its page open
@@ -1525,6 +1566,9 @@ struct SendReq {
 async fn send_offer(State(s): State<St>, Json(r): Json<SendReq>) -> Result<Json<serde_json::Value>, (StatusCode, &'static str)> {
     if r.files.is_empty() || r.files.len() > 1000 {
         return Err((StatusCode::BAD_REQUEST, "send 1 to 1000 files"));
+    }
+    if s.devices.lock().unwrap().get(&r.to).is_some_and(|d| d.hidden) {
+        return Err((StatusCode::FORBIDDEN, "that device isn't accepting files"));
     }
     let from_name = s.devices.lock().unwrap().get(&r.from).map(|d| d.name.clone()).ok_or((StatusCode::BAD_REQUEST, "sender not connected"))?;
     let id = new_token();
@@ -1584,9 +1628,97 @@ async fn send_pull(State(s): State<St>, Path((id, i)): Path<(u64, usize)>) -> Re
     ).into_response()
 }
 
+// ---- the phone app hands over being the host ----
+
+#[derive(Deserialize)]
+struct HostReq {
+    from: u64,
+    to: u64,
+}
+
+/// Another phone with the app is asked whether it wants to be the host. Only the host itself can give that away.
+async fn host_ask(State(s): State<St>, ConnectInfo(addr): ConnectInfo<SocketAddr>, Json(r): Json<HostReq>) -> StatusCode {
+    if !is_local(&s, addr.ip()) { return StatusCode::FORBIDDEN }
+    if !s.devices.lock().unwrap().get(&r.to).is_some_and(|d| d.host) { return StatusCode::NOT_FOUND }
+    *s.host_ask.lock().unwrap() = Some((r.from, r.to));
+    notify(&s, r.to, serde_json::json!({ "type": "host", "from": computer_name() }));
+    StatusCode::NO_CONTENT
+}
+
+#[derive(Deserialize)]
+struct HostAnswer {
+    url: Option<String>, // where its own LAN Share runs now; none if it was declined
+}
+
+async fn host_answer(State(s): State<St>, ConnectInfo(addr): ConnectInfo<SocketAddr>, Json(a): Json<HostAnswer>) -> StatusCode {
+    let mut ask = s.host_ask.lock().unwrap();
+    let asked = ask.filter(|(_, to)| s.devices.lock().unwrap().get(to).is_some_and(|d| d.ip == Some(addr.ip())));
+    let Some((from, _)) = asked else { return StatusCode::NOT_FOUND };
+    *ask = None;
+    drop(ask);
+    notify(&s, from, serde_json::json!({ "type": "hosting", "url": a.url.filter(|u| own_address(u, addr.ip())) }));
+    StatusCode::NO_CONTENT
+}
+
+#[derive(Deserialize)]
+struct Moved {
+    url: String,
+}
+
+/// The host is somewhere else now: every page and app that is open goes there.
+async fn moved(State(s): State<St>, ConnectInfo(addr): ConnectInfo<SocketAddr>, Json(m): Json<Moved>) -> StatusCode {
+    if !is_local(&s, addr.ip()) { return StatusCode::FORBIDDEN }
+    let home = m.url.strip_prefix("http://").and_then(|u| u.parse::<std::net::SocketAddrV4>().ok()).is_some_and(|a| is_lan(IpAddr::V4(*a.ip())));
+    if !home { return StatusCode::BAD_REQUEST }
+    let all: Vec<u64> = s.devices.lock().unwrap().keys().copied().collect();
+    for d in all { notify(&s, d, serde_json::json!({ "type": "moved", "url": m.url })); }
+    StatusCode::NO_CONTENT
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn only_the_host_hands_over() {
+        let s: St = Arc::new(AppState { url: RwLock::new("http://192.168.0.20:8080".into()), ..Default::default() });
+        let from = |ip: &str| ConnectInfo(SocketAddr::new(ip.parse().unwrap(), 5000));
+        let device = |id, ip: &str, host| {
+            let (tx, rx) = mpsc::unbounded_channel();
+            s.devices.lock().unwrap().insert(id, Device { name: "x".into(), kind: "phone".into(), key: None, ip: ip.parse().ok(), host, hidden: false, tx });
+            rx
+        };
+        let (mut a, mut b, _c) = (device(1, "127.0.0.1", true), device(2, "192.168.0.21", true), device(3, "192.168.0.22", false));
+        assert_eq!(host_ask(State(s.clone()), from("192.168.0.21"), Json(HostReq { from: 2, to: 1 })).await, StatusCode::FORBIDDEN);
+        assert_eq!(host_ask(State(s.clone()), from("127.0.0.1"), Json(HostReq { from: 1, to: 3 })).await, StatusCode::NOT_FOUND, "a browser can't be one");
+        assert_eq!(host_ask(State(s.clone()), from("127.0.0.1"), Json(HostReq { from: 1, to: 2 })).await, StatusCode::NO_CONTENT);
+        assert!(b.try_recv().unwrap().contains("\"host\""));
+        let answer = |ip: &str, url: &str| host_answer(State(s.clone()), from(ip), Json(HostAnswer { url: Some(url.into()) }));
+        assert_eq!(answer("192.168.0.22", "http://192.168.0.22:8080").await, StatusCode::NOT_FOUND, "it wasn't asked");
+        assert_eq!(answer("192.168.0.21", "http://192.168.0.21:8080").await, StatusCode::NO_CONTENT);
+        assert!(a.try_recv().unwrap().contains("http://192.168.0.21:8080"));
+        assert_eq!(answer("192.168.0.21", "http://192.168.0.21:8080").await, StatusCode::NOT_FOUND, "only once");
+
+        let go = |ip: &str, url: &str| moved(State(s.clone()), from(ip), Json(Moved { url: url.into() }));
+        assert_eq!(go("192.168.0.21", "http://192.168.0.21:8080").await, StatusCode::FORBIDDEN);
+        for bad in ["http://8.8.8.8:80", "https://192.168.0.21:8080", "http://192.168.0.21:8080/x", "javascript:alert(1)"] {
+            assert_eq!(go("127.0.0.1", bad).await, StatusCode::BAD_REQUEST, "{bad}");
+        }
+        assert_eq!(go("127.0.0.1", "http://192.168.0.21:8080").await, StatusCode::NO_CONTENT);
+        assert!(b.try_recv().unwrap().contains("moved"));
+    }
+
+    #[test]
+    fn a_device_sends_others_only_to_itself() {
+        let phone: IpAddr = "192.168.0.20".parse().unwrap();
+        assert!(own_address("http://192.168.0.20:8080", phone));
+        for bad in ["http://192.168.0.21:8080", "https://192.168.0.20:8080", "http://192.168.0.20:8080/x", "http://192.168.0.20", "http://evil.example:80", "http://192.168.0.20@evil.example:80", "javascript:alert(1)"] {
+            assert!(!own_address(bad, phone), "{bad}");
+        }
+        // the app talks to its own server, and names the computer
+        assert!(own_address("http://192.168.0.21:8080", "127.0.0.1".parse().unwrap()));
+        assert!(!own_address("http://evil.example:80", "127.0.0.1".parse().unwrap()));
+    }
 
     #[test]
     fn safe_join_blocks_escapes() {
@@ -1743,7 +1875,7 @@ mod tests {
 
         for (id, name) in [(7, "window"), (8, "phone")] {
             let (tx, _) = mpsc::unbounded_channel();
-            state.devices.lock().unwrap().insert(id, Device { name: name.into(), kind: "computer".into(), key: None, ip: None, tx });
+            state.devices.lock().unwrap().insert(id, Device { name: name.into(), kind: "computer".into(), key: None, ip: None, host: false, hidden: false, tx });
         }
         state.window.store(7, Ordering::Relaxed);
         let Json(list) = devices(State(state)).await;

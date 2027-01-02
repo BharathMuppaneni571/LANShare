@@ -331,7 +331,7 @@ impl App {
     /// Other devices, without this computer.
     fn devices(&self) -> Vec<(u64, String, bool)> {
         let me = self.b.s.window.load(Ordering::Relaxed);
-        self.b.s.devices.lock().unwrap().iter().filter(|(id, _)| **id != me).map(|(id, d)| (*id, d.name.clone(), d.kind == "phone")).collect()
+        self.b.s.devices.lock().unwrap().iter().filter(|(id, d)| **id != me && !d.hidden).map(|(id, d)| (*id, d.name.clone(), d.kind == "phone")).collect()
     }
 
     fn unread(&self) -> usize {

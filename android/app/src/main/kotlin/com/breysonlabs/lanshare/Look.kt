@@ -4,7 +4,9 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Typeface
+import android.graphics.drawable.ClipDrawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.RippleDrawable
 import android.text.TextUtils
 import android.view.Gravity
@@ -12,9 +14,11 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.TextView
 
 /** The same colours as the computer's window (src/window/theme.rs). */
@@ -99,6 +103,42 @@ class Look(private val context: Context) {
         background = if (main) shape(c.ink, 99) else shape(c.surface, 99, c.strong)
         tap(99, label, does)
     }
+
+    /** Only an icon, with room for a finger around it. */
+    fun press(id: Int, says: CharSequence, color: Int = c.muted, size: Number = 20, does: () -> Unit) = FrameLayout(context).apply {
+        addView(icon(id, color), FrameLayout.LayoutParams(dp(size), dp(size), Gravity.CENTER))
+        layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+        tap(99, says, does)
+    }
+
+    fun bar(height: Number = 5) = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
+        max = 1000
+        progressDrawable = LayerDrawable(arrayOf(shape(c.strong, 99), ClipDrawable(shape(c.accent, 99), Gravity.START, ClipDrawable.HORIZONTAL))).apply {
+            setId(0, android.R.id.background)
+            setId(1, android.R.id.progress)
+        }
+        layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, dp(height))
+    }
+
+    fun field(hint: CharSequence, kind: Int) = EditText(context).apply {
+        this.hint = hint
+        contentDescription = hint
+        inputType = kind
+        textSize = 15f
+        typeface = regular
+        setTextColor(c.text)
+        setHintTextColor(c.muted)
+        background = null
+        setPadding(0, dp(12), 0, dp(12))
+    }
+
+    fun line() = View(context).apply {
+        setBackgroundColor(c.strong)
+        layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, 1)
+    }
+
+    /** A yellow card that asks for something. */
+    fun ask(title: CharSequence, vararg below: View) = column(text(title, 14.5, c.warn, true), *below).pad(18, 16).wide().apply { background = shape(c.warnBg, 18) }
 
     /** Makes a view a button: it shows the touch, and screen readers say what it is. */
     fun <V : View> V.tap(radius: Number, says: CharSequence? = null, does: () -> Unit): V = apply {

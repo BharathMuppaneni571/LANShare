@@ -12,12 +12,14 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
 APK, LANSHARE, PICTURES = sys.argv[1:4]
 PC, ROUTER = 8080, 8126
+ON_PHONE, AS_GUEST = 18080, 18081  # the phone's own LAN Share, seen as the phone itself and as another device
 APP = "com.breysonlabs.lanshare"
 
 
@@ -90,17 +92,43 @@ def router():
     listener = socket.create_server(("127.0.0.1", ROUTER))
     while True:
         phone, _ = listener.accept()
-        pc = socket.create_connection(("127.0.0.1", PC), source_address=("192.168.77.3", 0))
+        try:
+            pc = socket.create_connection(("127.0.0.1", PC), source_address=("192.168.77.3", 0))
+        except OSError:  # the computer is off
+            phone.close()
+            continue
         for pair in ((phone, pc), (pc, phone)):
             threading.Thread(target=pump, args=pair, daemon=True).start()
 
 
-def get(path, **headers):
-    return urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{PC}{path}", headers=headers), timeout=60)
+def get(path, port=PC, data=None, **headers):
+    return urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}{path}", data, headers=headers), timeout=60)
 
 
-def shares():
-    return [(s["name"], s) for s in json.load(get("/api/shares")) if "·" in s["name"]]
+def shares(port=PC):
+    return [(s["name"], s) for s in json.load(get("/api/shares", port)) if "·" in s["name"]]
+
+
+def refused(path, port):
+    try:
+        return get(path, port).status
+    except urllib.error.HTTPError as e:
+        return e.code
+
+
+def phone_serves(seconds=60):
+    """Waits until the phone has its own LAN Share with the folder on it."""
+    end = time.time() + seconds
+    while time.time() < end:
+        try:
+            if found := shares(ON_PHONE):
+                return found[0][1]
+        except OSError:
+            pass
+        time.sleep(1)
+    print(adb("shell", "run-as", APP, "cat", "cache/server.log"), adb("shell", "ps", "-A", "-o", "NAME,ARGS")[-3000:])
+    show("no server on the phone")
+    sys.exit("FAILED: the phone doesn't serve")
 
 
 home = Path(tempfile.mkdtemp())
@@ -163,9 +191,9 @@ listing = json.load(get(f"/api/list/{share['id']}"))
 print(listing)
 
 
-def same(what):
-    a = get(base + "Kesariya%20%E0%A4%B9%E0%A4%BF%E0%A4%A8%E0%A5%8D%E0%A4%A6%E0%A5%80.flac").read() == song
-    b = get(base + "Day%201/Ooty%20trip.mp4", Range="bytes=12345678-22345677").read() == film[12345678:22345678]
+def same(what, port=PC):
+    a = get(base + "Kesariya%20%E0%A4%B9%E0%A4%BF%E0%A4%A8%E0%A5%8D%E0%A4%A6%E0%A5%80.flac", port).read() == song
+    b = get(base + "Day%201/Ooty%20trip.mp4", port, Range="bytes=12345678-22345677").read() == film[12345678:22345678]
     print(f"{what}: whole song {a}, part of the film {b}")
     if not (a and b):
         sys.exit("FAILED")
@@ -196,15 +224,44 @@ time.sleep(2)
 show("4 notification")
 adb("shell", "cmd", "statusbar", "collapse")
 
+print(json.load(get("/api/text")))
+adb("forward", f"tcp:{ON_PHONE}", "tcp:8080")
+adb("emu", "redir", "add", f"tcp:{AS_GUEST}:8080")
+adb("shell", "input", "keyevent", "KEYCODE_SLEEP")
 server.terminate()
 server.wait()
+began = time.time()
+share = phone_serves()
+print(f"the phone took over after {time.time() - began:.0f} s, with its screen off")
+base = f"/f/{share['id']}/"
+same("from the phone itself", ON_PHONE)
+if json.load(get("/api/settings", ON_PHONE))["inbox"]:
+    sys.exit("FAILED: the phone accepts files")
+print("next", json.load(get("/api/text", ON_PHONE))["next"])
+locked = refused("/api/shares", AS_GUEST)
+login = get("/api/login", AS_GUEST, b'{"pin":"4321"}', **{"Content-Type": "application/json"})
+cookie = login.headers["Set-Cookie"].split(";")[0]
+print("another device without the PIN:", locked, "and with it:", get("/api/shares", AS_GUEST, Cookie=cookie).status)
+if locked != 401:
+    sys.exit("FAILED: the phone doesn't ask for the computer's PIN")
+adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
+adb("shell", "wm", "dismiss-keyguard")
 adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity")
-find("Waiting for")
-show("3 computer gone")
+find("this phone took over")
+show("3 the phone took over")
 server = subprocess.Popen([LANSHARE, "--no-window"], env={**os.environ, "HOME": str(home)}, stdout=subprocess.DEVNULL)
-find("You can lock the phone")
-time.sleep(1)
-(_, share), = shares()
+began = time.time()
+while not (found := shares() if time.time() - began > 2 else []):
+    if time.time() - began > 60:
+        show("not back")
+        sys.exit("FAILED: the phone didn't go back to the computer")
+    time.sleep(1)
+print(f"back at the computer after {time.time() - began:.0f} s")
+(_, share), = found
+time.sleep(2)
+show("3 back at the computer")
+if "liblanshare" in adb("shell", "ps", "-A", "-o", "ARGS"):
+    sys.exit("FAILED: the phone's own server still runs")
 base = f"/f/{share['id']}/"
 same("after the computer came back")
 
@@ -227,7 +284,25 @@ time.sleep(2)
 (_, share), = shares()
 base = f"/f/{share['id']}/"
 same("shared again with one tap after the app was closed")
+
 server.terminate()
+server.wait()
+tap("Stop sharing Trip")
+_, x1, y1, x2, y2 = next(s for s in screen() if s[0].endswith("Choose your computer"))
+adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
+tap("No computer needed")
+show("1 this phone")
+tap("Connect")
+tap("Share Trip")
+base = f"/f/{phone_serves()['id']}/"
+same("without any computer", ON_PHONE)
+time.sleep(1)
+show("3 this phone")
+tap("Stop sharing Trip")
+find("Shared before")
+time.sleep(1)
+if "liblanshare" in adb("shell", "ps", "-A", "-o", "ARGS"):
+    sys.exit("FAILED: the phone's own server still runs")
 
 crash = [l for l in adb("logcat", "-d", "-b", "crash").splitlines() if l.strip() and not l.startswith("-----")]
 print("\n".join(crash[:60]))

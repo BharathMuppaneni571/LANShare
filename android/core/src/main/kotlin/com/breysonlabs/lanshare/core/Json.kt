@@ -1,6 +1,6 @@
 package com.breysonlabs.lanshare.core
 
-/** JSON as far as LAN Share's messages need it: one flat object, with text, numbers, true, false and null. */
+/** JSON for LAN Share's messages and settings. Objects are maps, arrays are lists, and numbers are Long. */
 object Json {
     fun quote(s: String) = buildString(s.length + 2) {
         append('"')
@@ -12,46 +12,67 @@ object Json {
         append('"')
     }
 
-    fun write(values: Map<String, Any?>) =
-        values.entries.joinToString(",", "{", "}") { (k, v) -> quote(k) + ":" + if (v is String) quote(v) else v.toString() }
+    fun write(value: Any?): String = when (value) {
+        is String -> quote(value)
+        is Map<*, *> -> value.entries.joinToString(",", "{", "}") { (k, v) -> quote(k.toString()) + ":" + write(v) }
+        is Iterable<*> -> value.joinToString(",", "[", "]", transform = ::write)
+        else -> value.toString()
+    }
 
-    /** Null for anything that isn't a flat object. Numbers come as Long. */
+    /** Null for anything that isn't an object. */
     fun read(text: String): Map<String, Any?>? = try {
         Reader(text).obj()
     } catch (_: RuntimeException) { // cut off, or not JSON at all
         null
     }
 
+    /** The objects in an array; empty for anything else. */
+    fun list(text: String): List<Map<String, Any?>> = (read("{\"all\":$text}")?.get("all") as? List<*>).orEmpty().mapNotNull { @Suppress("UNCHECKED_CAST") (it as? Map<String, Any?>) }
+
     private class Reader(val s: String) {
         var i = 0
+        var deep = 0
 
-        fun obj(): Map<String, Any?> {
-            val out = LinkedHashMap<String, Any?>()
-            take('{')
-            if (peek() == '}') return out
-            while (true) {
+        fun obj(): Map<String, Any?> = LinkedHashMap<String, Any?>().also { out ->
+            all('{', '}') {
                 val key = string()
                 take(':')
                 out[key] = value()
-                if (peek() == '}') return out
-                take(',')
             }
         }
 
-        fun peek(): Char {
+        private fun arr(): List<Any?> = ArrayList<Any?>().also { out -> all('[', ']') { out += value() } }
+
+        private fun all(open: Char, close: Char, one: () -> Unit) {
+            take(open)
+            require(++deep < 50)
+            if (peek() != close) while (true) {
+                one()
+                if (peek() == close) break
+                take(',')
+            }
+            take(close)
+            deep--
+        }
+
+        private fun peek(): Char {
             while (s[i].isWhitespace()) i++
             return s[i]
         }
 
-        fun take(c: Char) {
+        private fun take(c: Char) {
             require(peek() == c)
             i++
         }
 
-        fun value(): Any? {
-            if (peek() == '"') return string()
+        private fun value(): Any? {
+            when (peek()) {
+                '"' -> return string()
+                '{' -> return obj()
+                '[' -> return arr()
+            }
             val from = i
-            while (s[i] !in ",} \n\r\t") i++
+            while (s[i] !in ",}] \n\r\t") i++
             return when (val word = s.substring(from, i)) {
                 "true" -> true
                 "false" -> false
@@ -60,7 +81,7 @@ object Json {
             }
         }
 
-        fun string(): String {
+        private fun string(): String {
             take('"')
             val out = StringBuilder()
             while (true) {
