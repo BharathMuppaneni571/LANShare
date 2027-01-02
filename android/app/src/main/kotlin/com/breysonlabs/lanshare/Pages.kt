@@ -72,7 +72,7 @@ class ComputerPage(private val a: MainActivity) : Page() {
     private val go = look.button(a.getString(R.string.connect)) { connect() }
     override val foot = with(look) { column(remembers, go.wide().top(14)).pad(0, 10, 18) }
 
-    private fun computer(c: Computer, on: Boolean) = with(look) {
+    private fun computer(c: Computer, on: Boolean): View = with(look) {
         item(tile(R.drawable.ic_laptop, 42, true), text(c.name, 16, strong = true, lines = 1), text(c.address, 13.5, this.c.muted, lines = 1), if (on) icon(R.drawable.ic_check, this.c.accentText) else null)
             .pad(16, 16).wide().top(if (list.box.childCount == 0) 0 else 12)
             .apply { background = if (on) shape(this@with.c.soft, 18, this@with.c.accent, 2) else shape(this@with.c.card, 18); isSelected = on }
@@ -148,7 +148,7 @@ class PickPage(private val a: MainActivity) : Page() {
             .pad(18, 24).wide().apply { background = shape(c.card, 20) }.tap(20, "${a.getString(name)}. ${a.getString(about)}", does)
     }
 
-    private fun before(p: Pick) = with(look) {
+    private fun before(p: Pick): View = with(look) {
         val share = button(a.getString(R.string.share), false, size = 13.5, height = 40) { a.share(p.title, p.folder, p.uris.map(Uri::parse)) }
         share.contentDescription = "${a.getString(R.string.share)} ${p.title}"
         item(tile(iconFor(p)), text(p.title, 15.5, strong = true, lines = 1), text(a.about(p), 13, c.muted), share).pad(0, 11).wide()
@@ -185,7 +185,7 @@ class SharingPage(private val a: MainActivity) : Page() {
     }
     override val foot = with(look) { column(button(a.getString(R.string.share_more), icon = R.drawable.ic_plus) { Hub.screen = Screen.PICK; Hub.changed() }.wide()).pad(0, 10, 18) }
 
-    private fun thing(s: Shared) = with(look) {
+    private fun thing(s: Shared): View = with(look) {
         val stop = android.widget.FrameLayout(a).apply {
             addView(icon(R.drawable.ic_x, c.muted), android.widget.FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
             layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
@@ -194,7 +194,7 @@ class SharingPage(private val a: MainActivity) : Page() {
             .wide().top(10).apply { background = shape(c.card, 18) }
     }
 
-    private fun use(u: Use) = with(look) {
+    private fun use(u: Use): View = with(look) {
         val name = u.path.substringAfterLast('/')
         val doing = a.getString(if (!u.plays) R.string.downloading else if (video(u)) R.string.watching else R.string.listening, name)
         val speed = text("", 13, c.muted)
