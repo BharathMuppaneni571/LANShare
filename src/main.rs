@@ -1320,13 +1320,13 @@ fn list_peer(files: &HashMap<String, u64>, dir: &str) -> Vec<Entry> {
     seen.into_values().collect()
 }
 
-async fn file(State(s): State<St>, Path((share, path)): Path<(String, String)>, req: Request) -> Response {
+async fn file(State(s): State<St>, ConnectInfo(addr): ConnectInfo<SocketAddr>, Path((share, path)): Path<(String, String)>, req: Request) -> Response {
     match parse_id(&share) {
         Ok(('d', i)) => match s.disk(i).and_then(|d| safe_join(&d.path, &path)) {
             Some(p) => ServeFile::new(p).oneshot(req).await.into_response(), // handles Range, so video seeking works
             None => StatusCode::NOT_FOUND.into_response(),
         },
-        Ok(('p', i)) => relay_get(&s, i, &path, req.method(), req.headers()).await,
+        Ok(('p', i)) => relay_get(&s, i, &path, addr.ip(), req.method(), req.headers()).await,
         Ok(('f', i)) => match s.ftp(i) {
             Some(f) => ftp_file(&f, &path, req.headers(), req.uri().query().is_some_and(|q| q.contains("bg=1"))).await,
             None => StatusCode::NOT_FOUND.into_response(),
@@ -1348,7 +1348,7 @@ async fn relay_wait(s: &AppState, token: u64, rx: oneshot::Receiver<(String, mps
     got.ok()?.ok()
 }
 
-async fn relay_get(s: &AppState, peer: u64, path: &str, method: &axum::http::Method, headers: &HeaderMap) -> Response {
+async fn relay_get(s: &AppState, peer: u64, path: &str, ip: IpAddr, method: &axum::http::Method, headers: &HeaderMap) -> Response {
     let (size, parts) = {
         let peers = s.peers.lock().unwrap();
         let Some((p, &size)) = peers.get(&peer).and_then(|p| Some((p, p.files.get(path)?))) else { return StatusCode::NOT_FOUND.into_response() };
@@ -1364,7 +1364,7 @@ async fn relay_get(s: &AppState, peer: u64, path: &str, method: &axum::http::Met
     } else {
         let id = new_token();
         let (tx, rx) = oneshot::channel();
-        let mut ask = serde_json::json!({ "id": id.to_string(), "path": path });
+        let mut ask = serde_json::json!({ "id": id.to_string(), "path": path, "by": activity::name_of(s, ip, headers) }); // the Android app shows who it is
         if range.is_some() { (ask["from"], ask["to"]) = (from.into(), to.into()) }
         s.pending.lock().unwrap().insert(id, tx);
         if let Some(p) = s.peers.lock().unwrap().get(&peer) { let _ = p.tx.send(ask.to_string()); }

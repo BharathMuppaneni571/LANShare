@@ -1,0 +1,70 @@
+<resources>
+    <string name="app_name">LAN Share</string>
+
+    <!-- choosing the computer -->
+    <string name="choose_title">Choose your computer</string>
+    <string name="choose_note">Computers running LAN Share on this Wi-Fi</string>
+    <string name="looking">Looking for computers…</string>
+    <string name="looking_note">Open LAN Share on your computer. It has to be on the same Wi-Fi as this phone.</string>
+    <string name="enter_address">Enter an address</string>
+    <string name="address_note">LAN Share shows it at the top of its window on the computer.</string>
+    <string name="address_hint">192.168.0.103:8080</string>
+    <string name="address_wrong">That isn\'t an address. It looks like 192.168.0.103:8080.</string>
+    <string name="asks_pin">This computer asks for its PIN</string>
+    <string name="pin">PIN</string>
+    <string name="remembers">The app remembers your choice and the PIN.</string>
+    <string name="connect">Connect</string>
+    <string name="connecting">Connecting…</string>
+    <string name="waiting">Waiting for a yes on %s. Allow this phone in LAN Share there.</string>
+    <string name="refused">%s didn\'t let this phone in.</string>
+    <string name="unreachable">%s doesn\'t answer. Check that LAN Share is open there and that both are on the same Wi-Fi.</string>
+
+    <!-- picking what to share -->
+    <string name="pick_title">Share from this phone</string>
+    <string name="pick_note">Everyone on this Wi-Fi sees it on their phone, computer or TV. The files stay on your phone.</string>
+    <string name="a_folder">A folder</string>
+    <string name="a_folder_note">Everything inside it</string>
+    <string name="files">Files</string>
+    <string name="files_note">Videos, music, photos, anything</string>
+    <string name="shared_before">Shared before</string>
+    <string name="share">Share</string>
+    <string name="shown_as">Shown as</string>
+    <string name="rename">Rename</string>
+    <string name="rename_title">Name of this phone</string>
+    <string name="reading">Reading %s…</string>
+    <string name="nothing_inside">There are no files in %s.</string>
+    <string name="gone">%s can\'t be opened any more. Pick it again.</string>
+    <string name="no_picker">This phone has no app to pick files with.</string>
+
+    <!-- sharing -->
+    <plurals name="sharing_title">
+        <item quantity="one">Sharing %d thing</item>
+        <item quantity="other">Sharing %d things</item>
+    </plurals>
+    <string name="can_lock">You can lock the phone or play music.</string>
+    <string name="reconnecting">Waiting for %s to come back. Sharing goes on by itself.</string>
+    <string name="right_now">Right now</string>
+    <string name="nobody">Nobody is using your files at the moment.</string>
+    <string name="watching">Watching %s</string>
+    <string name="listening">Listening to %s</string>
+    <string name="downloading">Downloading %s</string>
+    <string name="speed">%s/s</string>
+    <string name="share_more">Share more</string>
+    <string name="stop_one">Stop sharing %s</string>
+    <plurals name="files_count">
+        <item quantity="one">%s file</item>
+        <item quantity="other">%s files</item>
+    </plurals>
+
+    <!-- the notification -->
+    <string name="running">LAN Share is running in the background</string>
+    <string name="sharing">Sharing %s</string>
+    <string name="list_and">%1$s and %2$s</string>
+    <string name="stop_sharing">Stop sharing</string>
+    <string name="open">Open</string>
+    <string name="channel">Sharing in the background</string>
+
+    <string name="ok">OK</string>
+    <string name="save">Save</string>
+    <string name="cancel">Cancel</string>
+</resources>

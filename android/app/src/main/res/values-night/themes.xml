@@ -1,0 +1,3 @@
+<resources>
+    <style name="Day" parent="android:Theme.Material.NoActionBar" />
+</resources>
