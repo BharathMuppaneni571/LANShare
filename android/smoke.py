@@ -116,7 +116,7 @@ def get(path, port=PC, data=None, **headers):
 
 
 def shares(port=PC):
-    return [(s["name"], s) for s in json.load(get("/api/shares", port)) if "·" in s["name"]]
+    return [(s["name"], s) for s in json.load(get("/api/shares", port)) if s["name"].endswith("· Trip")]
 
 
 def refused(path, port):
@@ -365,9 +365,9 @@ with part("what others share"):
     adb("shell", "input", "keyevent", "--longpress", *["67"] * 5)
     back()  # the keyboard
     tap("Trip.mp4")
-    find("0:01", 30)  # nothing moved, so it's a short one
+    time.sleep(6)
     show("3 film")
-    check("the film plays", not any("can't play" in s[0] for s in screen()))
+    check("the film plays", any(re.fullmatch(r"0:0[1-9]", s[0]) for s in screen()))  # nothing moved while it was made, so it's a short one
     back()
     tap("Evening.wav")
     find("0:03", 30)
@@ -411,7 +411,7 @@ with part("files from and to one device"):
     tap("sdk_gphone", 8) if not any("Internal storage" in s[0] for s in screen()) else tap("Internal storage")
     tap("Music")
     tap("Trip")
-    tap("Kesariya")
+    tap("Kesariya हिन्दी.flac")
     find("Sent", 30)
     show("5 sent")
     check("the laptop got the song", song in laptop.got.values())
@@ -427,7 +427,7 @@ with part("files from and to one device"):
 with part("notes"):
     # notes
     tap("Notes")
-    tap("Write a note")
+    tap("Write a note or paste a link")
     adb("shell", "input", "text", "Milk,%scurd")
     tap("Send")
     find("Milk, curd")
@@ -608,7 +608,7 @@ with part("another host asks this phone"):
     # and the other way round: another host asks this phone
     laptop = Laptop("Work laptop", PC, "192.168.77.4", laptop.cookie)
     time.sleep(2)
-    phone = next(d for d in json.load(get("/api/devices")) if d["host"])
+    phone = next(d for d in json.load(get("/api/devices")) if d.get("host"))
     ask = json.dumps({"from": laptop.id, "to": phone["id"]}).encode()
     get("/api/host", PC, ask, **{"Content-Type": "application/json"})
     find("asks this phone to be the host")
