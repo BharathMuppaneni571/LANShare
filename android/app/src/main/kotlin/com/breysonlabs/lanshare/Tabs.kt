@@ -133,7 +133,7 @@ class HomePage(private val a: MainActivity) : Page() {
         val coming = Transfers.getting.filter { it.going }
         loadWhat.say(if (coming.isEmpty()) a.getString(R.string.none_now) else a.resources.getQuantityString(R.plurals.on_the_way, coming.size, coming.size))
         val speed = meter.perSecond(coming.sumOf { it.done.get() })
-        loadHow.say(if (coming.isEmpty()) a.resources.getQuantityString(R.plurals.files_ready, Hub.store.got.size, Hub.store.got.size) else a.getString(R.string.speed, a.size(speed)))
+        loadHow.say(if (coming.isEmpty() && Hub.store.got.isEmpty()) a.getString(R.string.none_saved) else if (coming.isEmpty()) a.resources.getQuantityString(R.plurals.files_ready, Hub.store.got.size, Hub.store.got.size) else a.getString(R.string.speed, a.size(speed)))
 
         songRow.shown = Player.item?.song == true
         song.say(Player.item?.name.orEmpty())

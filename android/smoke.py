@@ -277,7 +277,10 @@ inside = {"Old/one.bin": os.urandom(3_000_000), "Old/Older/two #2?.bin": os.uran
 for name, data in inside.items():
     (movies / name).write_bytes(data)
 for _ in range(3):  # the phone films its own screen, which makes a film that it can surely play
-    adb("shell", "screenrecord", "--time-limit", "6", "/sdcard/film.mp4")
+    film = subprocess.Popen(["adb", "shell", "screenrecord", "--time-limit", "8", "/sdcard/film.mp4"])
+    while film.poll() is None:  # only changes are filmed
+        adb("shell", "cmd", "statusbar", "expand-notifications")
+        adb("shell", "cmd", "statusbar", "collapse")
     subprocess.run(["adb", "pull", "/sdcard/film.mp4", str(movies / "Trip.mp4")], capture_output=True)
     if (movies / "Trip.mp4").exists() and (movies / "Trip.mp4").stat().st_size > 1000:
         break
@@ -300,6 +303,7 @@ for _ in range(30):  # the storage comes a little after the rest
         break
     time.sleep(2)
 print(adb("install", "-r", APK))
+adb("shell", "pm", "grant", APP, "android.permission.POST_NOTIFICATIONS")
 adb("logcat", "-c")
 adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity")
 find("Choose your computer")

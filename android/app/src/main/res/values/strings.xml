@@ -54,6 +54,7 @@
     </plurals>
     <string name="downloads">Downloads</string>
     <string name="none_now">Nothing now</string>
+    <string name="none_saved">Nothing saved yet</string>
     <plurals name="on_the_way">
         <item quantity="one">%d on the way</item>
         <item quantity="other">%d on the way</item>

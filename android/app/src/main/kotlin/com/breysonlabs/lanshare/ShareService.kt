@@ -39,6 +39,7 @@ class ShareService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (Build.VERSION.SDK_INT >= 29) startForeground(ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE) else startForeground(ID, notification())
+        running = true
         when (intent?.action) {
             STOP -> Hub.stopAll()
             PAUSE -> Player.toggle()

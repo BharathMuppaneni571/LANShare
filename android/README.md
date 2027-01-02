@@ -1,10 +1,13 @@
 # LAN Share for Android
 
-Shares a folder or files from a phone with everyone on the same Wi-Fi, also with the screen off. The files stay on the phone.
+See, play and share files with everyone on the same Wi-Fi. What you share stays on the phone, and goes on with the screen off.
 
-- With a computer that runs LAN Share, the phone's files show up there, next to everything else.
-- When that computer goes away, the phone takes over by itself, with the same PIN and settings, until it's back.
-- Without a computer, pick **This phone**.
+- **Home:** the devices that are here, and everything that computers and phones share. Play videos and music, look at photos, or download files and whole folders.
+- **Share:** a folder or files from this phone.
+- **Send and receive:** files for one device, which is asked first. They arrive in Downloads, in the LAN Share folder.
+- **Notes:** links and text, on every device.
+- **The phone as the host:** with a PIN and approval, like on a computer. When the computer goes away, a phone that shares takes over by itself until it's back. The host can also be handed over to another device.
+- **Pairing:** scan the QR code of LAN Share with the phone's camera, and tap **Open in the app** on the page.
 
 ## Building
 
@@ -24,6 +27,6 @@ Without these, a debug build still works, but can only share through a computer.
 
 | Where | What |
 | --- | --- |
-| `core` | Finding computers, connecting, and sending files. Plain Kotlin, runs without Android. |
-| `app` | The screens, picking folders, the notification, and the server on the phone. |
+| `core` | Finding computers, connecting, reading and sending files. Plain Kotlin, runs without Android. |
+| `app` | The screens, the player, downloads, the notification, and the server on the phone. |
 | `smoke.py` | Tries the app on an emulator against the real LAN Share. GitHub runs it after every change. |

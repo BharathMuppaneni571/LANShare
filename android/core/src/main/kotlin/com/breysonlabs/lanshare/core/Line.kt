@@ -56,16 +56,16 @@ internal class Line(
 
 /** This phone in the list of nearby devices. What others want from it, such as sending it files, comes in here as messages. */
 class Presence(server: Server, name: String, host: Boolean, hidden: Boolean, private val changed: () -> Unit, private val heard: (Map<String, Any?>) -> Unit) : Closeable {
+    /** This phone's number there, or null while it isn't connected. */
+    @Volatile var id: Long? = null
+        private set
+
     private val line = Line(
         server,
         server.at("ws", "device").addQueryParameter("name", name).addQueryParameter("kind", "phone")
             .addQueryParameter("host", if (host) "1" else "0").addQueryParameter("hidden", if (hidden) "1" else "0").build(),
         {}, ::listen, { id = null; changed() },
     )
-
-    /** This phone's number there, or null while it isn't connected. */
-    @Volatile var id: Long? = null
-        private set
 
     private fun listen(m: Map<String, Any?>) {
         if (m["type"] == "hello") { id = m["id"] as? Long; changed() } else heard(m)
