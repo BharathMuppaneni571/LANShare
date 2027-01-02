@@ -80,6 +80,9 @@ class Server(val url: String, private val shelf: CookieShelf, sockets: SocketFac
     /** For reading files: a phone that shares them may need a while to wake up, but not longer. */
     private val reading = quick.newBuilder().callTimeout(0, TimeUnit.SECONDS).readTimeout(35, TimeUnit.SECONDS).build()
 
+    /** After a while without the app, the Wi-Fi was off in between, and the old connections are dead without knowing it. */
+    fun wake() = quick.connectionPool.evictAll()
+
     /** May this phone share? With "Approve new devices" on, this also asks the person at the computer. */
     fun knock(phone: String): Gate = try {
         ask(Request.Builder().url(url).head()).close() // gives a new phone its own key

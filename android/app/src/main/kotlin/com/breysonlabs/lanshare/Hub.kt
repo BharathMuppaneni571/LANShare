@@ -60,7 +60,7 @@ object Hub {
     private val told = AtomicBoolean()
 
     /** Is the window open? */
-    private var inFront = false
+    @Volatile private var inFront = false
     val isOpen get() = inFront
 
     /** The person said stop: then nothing goes on until the app is opened again. */
@@ -184,6 +184,7 @@ object Hub {
 
     /** The window is open: listen for computers, and see what's new. */
     fun front() {
+        val slept = !awake
         inFront = true
         resting = false
         multicast.acquire() // without it, Wi-Fi drops what is said to everyone
@@ -192,7 +193,12 @@ object Hub {
         } catch (_: IOException) { // another app listens there; an address can still be typed
             null
         }
+        if (slept) {
+            goneSince = SystemClock.elapsedRealtime() // nobody looked while the app was closed
+            server?.let { s -> work.execute(s::wake) }
+        }
         if (server != null) { place(); look() }
+        if (Screens.now == Screen.Choose && gate == Gate.UNREACHABLE) chosen?.let(::connect)
         changed()
     }
 
@@ -223,7 +229,27 @@ object Hub {
         }
         val now = chosen
         if (now == null) chosen = list.singleOrNull()
-        else if ((gate == Gate.UNREACHABLE || there == false && now == computer) && list.none { it.url == now.url }) list.find { it.name == now.name }?.let(::choose) // the router gave it another address
+        else if (Screens.now == Screen.Choose) { if (gate == Gate.UNREACHABLE) elsewhere(now, list) }
+        else if (there == false || standing != null) computer?.let { elsewhere(it, list) }
+        changed()
+    }
+
+    /**
+     * The router may have given it another address, so go to the one with the same name. Any device can call itself that,
+     * so what's shared, or was behind a PIN, doesn't move there without asking.
+     */
+    private fun elsewhere(c: Computer, all: List<Computer>) {
+        if (c.isPhone || asking || pairAsk != null || all.any { it.url == c.url }) return
+        val same = all.find { it.name == c.name && it.url !in declined } ?: return
+        if (shares.isEmpty() && !serving && store.pin(c.url) == null) connect(same) else pairAsk = same
+    }
+
+    /** Addresses that the person said no to. */
+    private val declined = HashSet<String>()
+
+    fun stayHere() {
+        pairAsk?.let { declined += it.url }
+        pairAsk = null
         changed()
     }
 
@@ -262,14 +288,21 @@ object Hub {
         val (server, phone) = reach(c) to store.phone
         work.execute {
             val wrong = pin?.let(server::enter)
+            var first = true
             do {
-                var gate = if (wrong != null) Gate.ASKS_PIN else server.knock(phone)
+                var gate = if (wrong != null) Gate.ASKS_PIN else server.enter(phone, store.pin(c.url))
                 val rules = if (gate == Gate.OPEN) server.rules() else null
                 if (gate == Gate.OPEN && pin != null) store.keepPin(c.url, pin)
                 if (rules?.pin == true && store.pin(c.url) == null) gate = Gate.ASKS_PIN // let in by an earlier version of the app, which didn't keep it
-                main.post { if (mine == turn) answered(rules?.name?.ifBlank { null }?.let { Computer(it, c.url) } ?: c, server, gate, wrong, rules) }
-                if (gate == Gate.WAITING) Thread.sleep(2000)
-            } while (gate == Gate.WAITING && mine == turn)
+                val again = !first
+                first = false
+                main.post {
+                    if (mine != turn) return@post
+                    if (again && Screens.now != Screen.Choose) turn++ // the person went on without it
+                    else answered(rules?.name?.ifBlank { null }?.let { Computer(it, c.url) } ?: c, server, gate, wrong, rules)
+                }
+                if (gate == Gate.WAITING || gate == Gate.UNREACHABLE) Thread.sleep(2500) // the Wi-Fi may need a moment, or the computer is just starting
+            } while ((gate == Gate.WAITING || gate == Gate.UNREACHABLE && inFront) && mine == turn)
         }
     }
 
