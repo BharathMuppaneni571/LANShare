@@ -312,7 +312,7 @@
     <h3>Other devices</h3>
     <label class="toggle"><input type="checkbox" id="setApprove"><span>Approve new devices<span class="sub">A new phone or computer waits until you allow it here. Devices that are connected when you turn this on stay allowed.</span></span></label>
     <ul class="clips" id="setAllowed" hidden></ul>
-    <label class="toggle"><input type="checkbox" id="setTv"><span>Watch on TV<span class="sub">Smart TVs on your Wi-Fi find the videos, music and photos you share. They aren’t asked for the PIN.</span></span></label>
+    <label class="toggle"><input type="checkbox" id="setTv"><span>Watch on TV<span class="sub">Smart TVs on your Wi-Fi find shared videos, music and photos. They aren’t asked for the PIN.</span></span></label>
     <label class="toggle"><input type="checkbox" id="setUpload"><span>Let them upload into shared folders and the router drive</span></label>
     <label class="toggle"><input type="checkbox" id="setInbox"><span>Accept files sent to this computer<span class="sub" id="setInboxDir"></span></span></label>
     <label class="toggle"><input type="checkbox" id="setDelete"><span>Let them delete files and folders<span class="sub">From this computer’s folders they go to the Recycle Bin (Trash). On the router drive deleting is permanent.</span></span></label>
@@ -1116,7 +1116,7 @@ function share(files, isFolder) {
     byPath[p] = f; sizes[p] = f.size;
   }
   const name = `${dev} · ${top}`;
-  const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?name=${encodeURIComponent(name)}`;
+  const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?parts=1&name=${encodeURIComponent(name)}`;
   let ws, stopped = false;
   const chip = el('span', null, { className: 'chip' });
   const stop = el('button', null, { onclick: () => { stopped = true; ws.close(); chip.remove(); keepAwake(); if (!cur) load(); }, ariaLabel: 'Stop sharing ' + top, title: 'Stop sharing' });
@@ -1128,8 +1128,8 @@ function share(files, isFolder) {
     ws = new WebSocket(url);
     ws.onopen = () => { ws.send(JSON.stringify(sizes)); chip.classList.remove('off'); chip.title = ''; if (!cur) load(); };
     ws.onmessage = e => {
-      const { id, path } = JSON.parse(e.data);
-      if (byPath[path]) fetch('/relay/' + id, { method: 'POST', body: byPath[path] });
+      const { id, path, from, to } = JSON.parse(e.data), f = byPath[path]; // a player that skips ahead wants a part
+      if (f) fetch('/relay/' + id, { method: 'POST', body: to ? f.slice(from, to, f.type) : f }).catch(() => {}); // they stopped watching
     };
     ws.onclose = () => { // the phone slept or Wi-Fi blinked: keep trying until Stop is pressed
       if (stopped) return;

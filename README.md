@@ -88,7 +88,7 @@ Every file is on the [latest release page](https://github.com/BharathMuppaneni57
 - Seeking, subtitles (`.srt` and `.vtt` files in the same folder), and "Continue watching" on each device
 - With [FFmpeg](https://ffmpeg.org) installed: thumbnails, posters, and on-the-fly conversion of formats browsers can't play, such as MKV, AVI and HEVC
 
-- Watch on TV: smart TVs find your videos, music and photos by themselves (DLNA; off by default)
+- Watch on TV: smart TVs find shared videos, music and photos by themselves, also those that a phone or laptop is sharing (DLNA; off by default)
 
 **Send and receive**
 - Upload from any device into the shared folders (off by default; never overwrites a file)
@@ -248,7 +248,7 @@ LAN Share recognises a browser by a cookie, so a device asks again after its bro
 1. Turn on **Settings → Watch on TV**.
 2. On the TV, open its media player or source list and pick the entry that ends in **LAN Share**.
 
-The TV sees the videos, music and photos in folders on this computer, never other files, and can't change anything. A TV can't type a PIN, so while this is on, **any device on your network can open those media files without the PIN**. Turn on **Approve new devices** as well to be asked about each TV. The TV plays the files itself, so it must know their format; an `.srt` file with the same name as the video is offered as subtitles.
+The TV sees the videos, music and photos in folders on this computer and in what phones and other computers are sharing right now, never other files, and can't change anything. It plays the files as they are, so the TV has to know the format. A TV can't type a PIN, so while this is on, **any device on your network can open those media files without the PIN**. Turn on **Approve new devices** as well to be asked about each TV. The TV plays the files itself, so it must know their format; an `.srt` file with the same name as the video is offered as subtitles.
 
 ### Delete files
 
@@ -367,7 +367,7 @@ LAN Share is meant for a network you trust, such as your home Wi-Fi.
 - Traffic is plain HTTP, **not encrypted**, and that includes the PIN. Don't use it on public Wi-Fi.
 - Connections from public internet addresses are refused. Don't forward its port on your router or put it behind a reverse proxy or tunnel: visitors would then appear to come from your own network.
 - Five wrong PINs lock a device out for a minute.
-- **Watch on TV** opens your media files to the network without the PIN. Documents and other files stay behind it.
+- **Watch on TV** opens your media files, and those that other devices share, to the network without the PIN. Documents and other files stay behind it.
 - The PIN is stored unencrypted in the settings file.
 - Entering the PIN once keeps a browser signed in for up to a year, or until you change the PIN. The computer running LAN Share never needs it.
 - Settings can only be changed on that computer.

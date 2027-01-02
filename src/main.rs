@@ -54,6 +54,7 @@ struct Peer {
     name: String,
     files: HashMap<String, u64>, // relative path -> size
     key: Option<String>,         // the browser's, see access.rs
+    parts: bool,                 // its page can send a part of a file; pages from before 0.1.2 can't
     tx: mpsc::UnboundedSender<String>,
 }
 
@@ -1325,7 +1326,7 @@ async fn file(State(s): State<St>, Path((share, path)): Path<(String, String)>, 
             Some(p) => ServeFile::new(p).oneshot(req).await.into_response(), // handles Range, so video seeking works
             None => StatusCode::NOT_FOUND.into_response(),
         },
-        Ok(('p', i)) => relay_get(&s, i, path).await,
+        Ok(('p', i)) => relay_get(&s, i, &path, req.method(), req.headers()).await,
         Ok(('f', i)) => match s.ftp(i) {
             Some(f) => ftp_file(&f, &path, req.headers(), req.uri().query().is_some_and(|q| q.contains("bg=1"))).await,
             None => StatusCode::NOT_FOUND.into_response(),
@@ -1347,22 +1348,38 @@ async fn relay_wait(s: &AppState, token: u64, rx: oneshot::Receiver<(String, mps
     got.ok()?.ok()
 }
 
-async fn relay_get(s: &AppState, peer: u64, path: String) -> Response {
-    let id = new_token();
-    let (tx, rx) = oneshot::channel();
-    let size = {
+async fn relay_get(s: &AppState, peer: u64, path: &str, method: &axum::http::Method, headers: &HeaderMap) -> Response {
+    let (size, parts) = {
         let peers = s.peers.lock().unwrap();
-        let Some((p, &size)) = peers.get(&peer).and_then(|p| Some((p, p.files.get(&path)?))) else {
-            return StatusCode::NOT_FOUND.into_response();
-        };
+        let Some((p, &size)) = peers.get(&peer).and_then(|p| Some((p, p.files.get(path)?))) else { return StatusCode::NOT_FOUND.into_response() };
+        (size, p.parts)
+    };
+    // If-Range asks for a part only of an unchanged file, and there is no way to tell
+    let wanted = headers.get(header::RANGE).filter(|_| parts && !headers.contains_key(header::IF_RANGE)).and_then(|v| v.to_str().ok());
+    let range = parse_range(wanted, size);
+    let (from, to) = range.map_or((0, size), |(a, b)| (a, b + 1));
+
+    let (ctype, body) = if method == axum::http::Method::HEAD {
+        (mime_guess::from_path(path).first_or_octet_stream().to_string(), Body::empty()) // no need to wake the phone
+    } else {
+        let id = new_token();
+        let (tx, rx) = oneshot::channel();
+        let mut ask = serde_json::json!({ "id": id.to_string(), "path": path });
+        if range.is_some() { (ask["from"], ask["to"]) = (from.into(), to.into()) }
         s.pending.lock().unwrap().insert(id, tx);
-        let _ = p.tx.send(serde_json::json!({ "id": id.to_string(), "path": path }).to_string());
-        size
+        if let Some(p) = s.peers.lock().unwrap().get(&peer) { let _ = p.tx.send(ask.to_string()); }
+        let Some((ctype, chunks)) = relay_wait(s, id, rx).await else {
+            return (StatusCode::GATEWAY_TIMEOUT, "The sharing device did not respond. Is its page still open?").into_response();
+        };
+        (ctype, Body::from_stream(ReceiverStream::new(chunks)))
     };
-    let Some((ctype, chunks)) = relay_wait(s, id, rx).await else {
-        return (StatusCode::GATEWAY_TIMEOUT, "The sharing device did not respond. Is its page still open?").into_response();
-    };
-    ([(header::CONTENT_TYPE, ctype), (header::CONTENT_LENGTH, size.to_string())], Body::from_stream(ReceiverStream::new(chunks))).into_response()
+    let mut res = ([(header::CONTENT_TYPE, ctype), (header::CONTENT_LENGTH, (to - from).to_string())], body).into_response();
+    if parts { res.headers_mut().insert(header::ACCEPT_RANGES, header::HeaderValue::from_static("bytes")); }
+    if range.is_some() {
+        *res.status_mut() = StatusCode::PARTIAL_CONTENT;
+        if let Ok(v) = format!("bytes {from}-{}/{size}", to - 1).parse() { res.headers_mut().insert(header::CONTENT_RANGE, v); }
+    }
+    res
 }
 
 async fn relay(State(s): State<St>, Path(id): Path<u64>, headers: HeaderMap, body: Body) -> StatusCode {
@@ -1385,18 +1402,20 @@ async fn relay(State(s): State<St>, Path(id): Path<u64>, headers: HeaderMap, bod
 #[derive(Deserialize)]
 struct WsQ {
     name: String,
+    #[serde(default)]
+    parts: u8,
 }
 
 async fn ws(State(s): State<St>, Query(q): Query<WsQ>, headers: HeaderMap, up: WebSocketUpgrade) -> Response {
     let key = access::key(&headers);
-    up.on_upgrade(move |sock| peer_session(s, q.name, key, sock))
+    up.on_upgrade(move |sock| peer_session(s, q, key, sock))
 }
 
 /// One websocket = one browser share. It lives exactly as long as the connection.
-async fn peer_session(s: St, name: String, key: Option<String>, sock: WebSocket) {
+async fn peer_session(s: St, q: WsQ, key: Option<String>, sock: WebSocket) {
     let id = s.next_id.fetch_add(1, Ordering::Relaxed);
     let (tx, rx) = mpsc::unbounded_channel();
-    s.peers.lock().unwrap().insert(id, Peer { name, files: HashMap::new(), key, tx });
+    s.peers.lock().unwrap().insert(id, Peer { name: q.name, files: HashMap::new(), key, parts: q.parts == 1, tx });
     pump(sock, rx, |t| {
         if let Ok(files) = serde_json::from_str::<HashMap<String, u64>>(t) {
             if let Some(p) = s.peers.lock().unwrap().get_mut(&id) { p.files = files }

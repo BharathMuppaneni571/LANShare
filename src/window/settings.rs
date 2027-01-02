@@ -118,7 +118,7 @@ impl App {
         y += 74.0;
 
         y = section(&p, x, y, w, "Videos and TV");
-        if row(ui, x, &mut y, w, "Watch on TV", "Smart TVs on your Wi-Fi find your videos, music and photos. They aren't asked for the PIN.", tv) {
+        if row(ui, x, &mut y, w, "Watch on TV", "Smart TVs on your Wi-Fi find shared videos, music and photos. They aren't asked for the PIN.", tv) {
             self.set(SettingsReq { tv: Some(!tv), ..Default::default() });
             if !tv { self.say("On. Look for this computer in your TV's media or source list.") }
         }

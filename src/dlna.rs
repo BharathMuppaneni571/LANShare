@@ -1,8 +1,8 @@
 //! "Watch on TV": shows the shared folders in the media list of TVs and players on the network (DLNA / UPnP AV).
-//! Off unless it's turned on in Settings, because a TV can't type the PIN. Only videos, music and photos in
-//! folders on this computer are offered, never documents, and nothing can be changed.
+//! Off unless it's turned on in Settings, because a TV can't type the PIN. Only videos, music and photos are offered,
+//! from folders on this computer and from what phones and other computers share, never documents, and nothing can be changed.
 
-use crate::{AppState, DiskShare, St, access, activity::unescape, is_local, is_video_name, media, pct, safe_join};
+use crate::{AppState, DiskShare, Peer, St, access, activity::unescape, is_local, is_video_name, media, pct, safe_join};
 use axum::{
     Router,
     body::Body,
@@ -287,13 +287,20 @@ impl Object {
         Self { id: id.into(), parent: parent.into(), title: title.into(), file: None }
     }
 
+    fn file(id: &str, parent: &str, name: &str, size: u64, subtitles: impl Fn() -> bool) -> Option<Self> {
+        let mime = media_type(name)?;
+        let subtitles = mime.starts_with("video") && subtitles();
+        let title = name.rsplit_once('.').map_or(name, |(stem, _)| stem).to_string();
+        Some(Self { id: id.into(), parent: parent.into(), title, file: Some((mime, size, subtitles)) })
+    }
+
     fn didl(&self, url: &str) -> String {
         let (id, parent, title) = (esc(&self.id), esc(&self.parent), esc(&self.title));
         let Some((mime, size, subtitles)) = &self.file else {
             return format!("<container id=\"{id}\" parentID=\"{parent}\" restricted=\"1\"><dc:title>{title}</dc:title><upnp:class>object.container.storageFolder</upnp:class></container>");
         };
         let class = match mime.split('/').next() { Some("audio") => "audioItem.musicTrack", Some("image") => "imageItem.photo", _ => "videoItem" };
-        let picture = if media::available() && !mime.starts_with("audio") { format!("<upnp:albumArtURI>{url}/dlna/thumb/{id}</upnp:albumArtURI>") } else { String::new() };
+        let picture = if media::available() && self.id.starts_with('d') && !mime.starts_with("audio") { format!("<upnp:albumArtURI>{url}/dlna/thumb/{id}</upnp:albumArtURI>") } else { String::new() };
         let words = if *subtitles { let srt = esc(&subtitle_of(&self.id)); format!("<res protocolInfo=\"http-get:*:text/srt:*\">{url}/dlna/media/{srt}</res><sec:CaptionInfoEx sec:type=\"srt\">{url}/dlna/media/{srt}</sec:CaptionInfoEx>") } else { String::new() };
         format!("<item id=\"{id}\" parentID=\"{parent}\" restricted=\"1\"><dc:title>{title}</dc:title><upnp:class>object.item.{class}</upnp:class>{picture}\
             <res protocolInfo=\"http-get:*:{mime}:{}\" size=\"{size}\">{url}/dlna/media/{id}</res>{words}</item>", features(mime))
@@ -328,16 +335,42 @@ fn locate(s: &AppState, id: &str) -> Option<(DiskShare, String)> {
     Some((s.disk(i)?, unescape(rest)))
 }
 
+/// The same for what a browser shares.
+fn locate_peer(id: &str) -> Option<(u64, String)> {
+    let (share, rest) = id.split_once('/').unwrap_or((id, ""));
+    let Ok(('p', i)) = crate::parse_id(share) else { return None };
+    Some((i, unescape(rest)))
+}
+
+fn file_name(path: &str) -> &str {
+    path.rsplit('/').next().unwrap_or(path)
+}
+
 fn parent_of(id: &str) -> &str {
     id.rsplit_once('/').map_or("0", |(p, _)| p)
 }
 
 fn children(s: &AppState, id: &str) -> Option<Vec<Object>> {
     if id == "0" {
-        return Some(s.disk.read().unwrap().iter().map(|d| Object::folder(&format!("d{}", d.id), "0", &d.name)).collect());
+        let mut list: Vec<_> = s.disk.read().unwrap().iter().map(|d| Object::folder(&format!("d{}", d.id), "0", &d.name)).collect();
+        // what phones and other computers share right now, unless a TV would only find an empty folder
+        let shows = |p: &Peer| p.files.keys().any(|f| media_type(file_name(f)).is_some());
+        list.extend(s.peers.lock().unwrap().iter().filter(|(_, p)| shows(p)).map(|(i, p)| Object::folder(&format!("p{i}"), "0", &p.name)));
+        return Some(list);
+    }
+    let mut list = vec![];
+    if let Some((peer, path)) = locate_peer(id) {
+        let peers = s.peers.lock().unwrap();
+        let files = &peers.get(&peer)?.files;
+        for e in crate::list_peer(files, &path) {
+            let at = format!("{id}/{}", pct(&e.name));
+            if e.dir { list.push(Object::folder(&at, id, &e.name)) }
+            else if let Some(o) = Object::file(&at, id, &e.name, e.size, || files.contains_key(&subtitle_of(&format!("{path}/{}", e.name)).trim_start_matches('/').to_string())) { list.push(o) }
+        }
+        list.sort_by_cached_key(|o| (o.file.is_some(), o.title.to_lowercase()));
+        return Some(list);
     }
     let (share, path) = locate(s, id)?;
-    let mut list = vec![];
     for e in std::fs::read_dir(safe_join(&share.path, &path)?).ok()?.flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
         let Ok(m) = std::fs::metadata(e.path()) else { continue };
@@ -349,6 +382,10 @@ fn children(s: &AppState, id: &str) -> Option<Vec<Object>> {
 
 fn itself_only(s: &AppState, id: &str) -> Option<Object> {
     if id == "0" { return Some(Object::folder("0", "-1", "LAN Share")) }
+    if let Some((_, path)) = locate_peer(id) {
+        let parent = if path.is_empty() { "0" } else { parent_of(id) };
+        return children(s, parent)?.into_iter().find(|o| o.id == id);
+    }
     let (share, path) = locate(s, id)?;
     if path.is_empty() { return Some(Object::folder(id, "0", &share.name)) }
     let full = safe_join(&share.path, &path)?;
@@ -359,25 +396,32 @@ fn itself_only(s: &AppState, id: &str) -> Option<Object> {
 fn object(id: &str, parent: &str, name: &str, full: &std::path::Path, m: &std::fs::Metadata) -> Option<Object> {
     if name.starts_with('.') { return None }
     if m.is_dir() { return Some(Object::folder(id, parent, name)) }
-    let mime = media_type(name)?;
-    let subtitles = mime.starts_with("video") && full.with_extension("srt").is_file();
-    let title = name.rsplit_once('.').map_or(name, |(stem, _)| stem).to_string();
-    Some(Object { id: id.into(), parent: parent.into(), title, file: Some((mime, m.len(), subtitles)) })
+    Object::file(id, parent, name, m.len(), || full.with_extension("srt").is_file())
 }
 
 /// Only media files, and the subtitles of a film.
 async fn play(State(s): State<St>, ConnectInfo(addr): ConnectInfo<SocketAddr>, Path((share, path)): Path<(String, String)>, req: Request) -> Response {
-    let Some(mime) = media_type(path.rsplit('/').next().unwrap_or("")).or_else(|| path.ends_with(".srt").then(|| "text/srt".into())) else { return StatusCode::NOT_FOUND.into_response() };
-    let Ok(('d', i)) = crate::parse_id(&share) else { return StatusCode::NOT_FOUND.into_response() };
+    let Some(mime) = media_type(file_name(&path)).or_else(|| path.ends_with(".srt").then(|| "text/srt".into())) else { return StatusCode::NOT_FOUND.into_response() };
     if !let_in(&s, addr.ip(), req.headers()) { return StatusCode::FORBIDDEN.into_response() }
-    let Some(full) = s.disk(i).and_then(|d| safe_join(&d.path, &path)) else { return StatusCode::NOT_FOUND.into_response() };
-    let wants_subtitles = req.headers().contains_key("getcaptioninfo.sec") && mime.starts_with("video") && full.with_extension("srt").is_file();
-    let mut res = tower_http::services::ServeFile::new(full).oneshot(req).await.into_response().map(Body::new);
+    let asks_subtitles = req.headers().contains_key("getcaptioninfo.sec") && mime.starts_with("video");
+    let (mut res, subtitles) = match crate::parse_id(&share) {
+        Ok(('d', i)) => {
+            let Some(full) = s.disk(i).and_then(|d| safe_join(&d.path, &path)) else { return StatusCode::NOT_FOUND.into_response() };
+            let subtitles = full.with_extension("srt").is_file();
+            (tower_http::services::ServeFile::new(full).oneshot(req).await.into_response().map(Body::new), subtitles)
+        }
+        Ok(('p', i)) => {
+            let subtitles = s.peers.lock().unwrap().get(&i).is_some_and(|p| p.files.contains_key(&subtitle_of(&path)));
+            (crate::relay_get(&s, i, &path, req.method(), req.headers()).await, subtitles)
+        }
+        _ => return StatusCode::NOT_FOUND.into_response(),
+    };
+    if res.status().is_client_error() || res.status().is_server_error() { return res }
     let h = res.headers_mut();
     if let Ok(v) = mime.parse() { h.insert(header::CONTENT_TYPE, v); }
     h.insert("transfermode.dlna.org", HeaderValue::from_static(if mime.starts_with("image") { "Interactive" } else { "Streaming" }));
     h.insert("contentfeatures.dlna.org", HeaderValue::from_static(features(&mime)));
-    if wants_subtitles {
+    if asks_subtitles && subtitles {
         let srt = subtitle_of(&format!("{share}/{}", path.split('/').map(pct).collect::<Vec<_>>().join("/")));
         if let Ok(v) = format!("{}/dlna/media/{srt}", s.url()).parse() { h.insert("captioninfo.sec", v); }
     }
@@ -407,6 +451,32 @@ mod tests {
         assert_eq!(argument(body, "ObjectID").as_deref(), Some("d1/A & B"));
         assert_eq!(argument(body, "Filter").as_deref(), Some(""));
         assert_eq!(argument(body, "RequestedCount"), None);
+    }
+
+    #[tokio::test]
+    async fn offers_what_a_phone_shares() {
+        let s: St = Arc::new(AppState::default());
+        let (tx, mut asked) = tokio::sync::mpsc::unbounded_channel();
+        let peer = |name: &str, files: &[(&str, u64)], tx| Peer { name: name.into(), files: files.iter().map(|(k, v)| (k.to_string(), *v)).collect(), key: None, parts: true, tx };
+        s.peers.lock().unwrap().insert(5, peer("Phone", &[("Trip/A film.mkv", 100), ("Trip/A film.srt", 1), ("tax.pdf", 1)], tx.clone()));
+        s.peers.lock().unwrap().insert(6, peer("Papers", &[("tax.pdf", 1)], tx));
+        let titles = |id: &str| children(&s, id).unwrap().into_iter().map(|o| (o.id, o.title)).collect::<Vec<_>>();
+        assert_eq!(titles("0"), [("p5".into(), "Phone".into())]);
+        assert_eq!(titles("p5"), [("p5/Trip".into(), "Trip".into())]);
+        let film = itself_only(&s, "p5/Trip/A%20film.mkv").unwrap();
+        assert_eq!((film.parent.as_str(), film.file.clone()), ("p5/Trip", Some(("video/x-matroska".into(), 100, true))));
+        assert!(children(&s, "p7").is_none());
+
+        // the phone is asked for just the part that the TV wants
+        let (on_tv, state) = (HeaderMap::from_iter([(header::RANGE, HeaderValue::from_static("bytes=40-"))]), s.clone());
+        let answer = tokio::spawn(async move { crate::relay_get(&state, 5, "Trip/A film.mkv", &axum::http::Method::GET, &on_tv).await });
+        let ask: serde_json::Value = serde_json::from_str(&asked.recv().await.unwrap()).unwrap();
+        assert_eq!((&ask["path"], &ask["from"], &ask["to"]), (&"Trip/A film.mkv".into(), &40.into(), &100.into()));
+        let token = ask["id"].as_str().unwrap().parse().unwrap();
+        tokio::spawn(crate::relay(State(s.clone()), Path(token), HeaderMap::new(), Body::from(vec![7u8; 60])));
+        let r = answer.await.unwrap();
+        assert_eq!((r.status(), &r.headers()[header::CONTENT_RANGE]), (StatusCode::PARTIAL_CONTENT, &HeaderValue::from_static("bytes 40-99/100")));
+        assert_eq!(axum::body::to_bytes(r.into_body(), 1000).await.unwrap().len(), 60);
     }
 
     #[tokio::test]
