@@ -307,11 +307,14 @@ fn main() {
     }
     // after an update the old version is still on its way out
     for _ in 0..if updated { 50 } else { 0 } {
-        if !already_running(cfg.port, false) { break }
+        if running(cfg.port).is_none() { break }
         std::thread::sleep(Duration::from_millis(200));
     }
-    if already_running(cfg.port, !background) {
-        return println!("LAN Share is already running on port {}.", cfg.port);
+    if let Some(build) = running(cfg.port) {
+        if background || !windowed || build == BUILD || !replace(cfg.port) {
+            if !background { ask_running(cfg.port, "/api/window", "X-LAN-Share: show", ""); }
+            return println!("LAN Share is already running on port {}.", cfg.port);
+        }
     }
     // folders on the command line replace the remembered ones; with none, last time's folders are used
     if !folders.is_empty() {
@@ -339,21 +342,56 @@ fn main() {
     }
 }
 
-/// A second start only brings the window that is already there to the front.
-fn already_running(port: u16, show: bool) -> bool {
+/// Tells two builds apart, also between releases: GitHub Actions gives the commit it builds.
+const BUILD: &str = match option_env!("GITHUB_SHA") { Some(commit) => commit, None => env!("CARGO_PKG_VERSION") };
+
+/// Talks to the LAN Share that already runs on this computer. Gives its answer, if that's a 204.
+fn ask_running(port: u16, path: &str, header: &str, body: &str) -> Option<String> {
     use std::io::{Read, Write};
-    let Ok(mut s) = std::net::TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_millis(500)) else { return false };
+    let mut s = std::net::TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_millis(500)).ok()?;
     let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
-    let ask = format!("POST /api/window HTTP/1.1\r\nHost: localhost\r\nX-LAN-Share: {}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", if show { "show" } else { "ping" });
-    let mut answer = [0u8; 12];
-    s.write_all(ask.as_bytes()).is_ok() && s.read_exact(&mut answer).is_ok() && answer.ends_with(b"204")
+    let ask = format!("POST {path} HTTP/1.1\r\nHost: localhost\r\n{header}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+    s.write_all(ask.as_bytes()).ok()?;
+    let mut answer = String::new();
+    let _ = s.take(4096).read_to_string(&mut answer);
+    answer.get(9..12).is_some_and(|code| code == "204").then_some(answer)
+}
+
+/// The build of the LAN Share that already runs here; empty for 0.1.1, which doesn't say.
+fn running(port: u16) -> Option<String> {
+    let answer = ask_running(port, "/api/window", "X-LAN-Share: ping", "")?.to_lowercase();
+    Some(answer.lines().find_map(|l| l.strip_prefix("x-lan-share-build: ")).unwrap_or_default().to_string())
+}
+
+/// Opening another version while one runs would only show the old one again, so offer to change over.
+#[cfg(not(target_env = "musl"))]
+fn replace(port: u16) -> bool {
+    use rfd::{MessageButtons, MessageDialog, MessageDialogResult};
+    let yes = window::has_screen() && MessageDialog::new()
+        .set_title("LAN Share")
+        .set_description("Another version of LAN Share is already running. Close it and open this one?\n\nTransfers that are running now will stop.")
+        .set_buttons(MessageButtons::YesNo)
+        .show() == MessageDialogResult::Yes;
+    yes && take_over(port)
+}
+#[cfg(target_env = "musl")]
+fn replace(_: u16) -> bool { false }
+
+/// Makes the running one quit, and waits until it's gone.
+#[cfg(not(target_env = "musl"))]
+fn take_over(port: u16) -> bool {
+    ask_running(port, "/api/settings", "Content-Type: application/json", r#"{"quit":true}"#);
+    (0..25).any(|_| {
+        std::thread::sleep(Duration::from_millis(200));
+        running(port).is_none()
+    })
 }
 
 /// Asked by a second start on this computer. The header keeps web pages out: a browser won't send it across sites.
-async fn show_window(State(s): State<St>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap) -> StatusCode {
-    let Some(ask) = headers.get("x-lan-share").filter(|_| addr.ip().is_loopback()) else { return StatusCode::FORBIDDEN };
+async fn show_window(State(s): State<St>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap) -> Response {
+    let Some(ask) = headers.get("x-lan-share").filter(|_| addr.ip().is_loopback()) else { return StatusCode::FORBIDDEN.into_response() };
     if let Some(show) = s.on_show.get().filter(|_| ask == "show") { show() }
-    StatusCode::NO_CONTENT
+    (StatusCode::NO_CONTENT, [("x-lan-share-build", BUILD)]).into_response()
 }
 
 /// Keeps the address right when the computer joins another network, and finds a drive plugged into the router.
@@ -467,7 +505,7 @@ fn router(state: St) -> Router {
 
 /// The page. Gives the browser its key on the way, see access.rs.
 async fn page(headers: HeaderMap) -> Response {
-    let mut res = Html(include_str!("index.html")).into_response();
+    let mut res = ([(header::CACHE_CONTROL, "no-cache")], Html(include_str!("index.html"))).into_response();
     if access::key(&headers).is_none() {
         if let Ok(c) = access::new_cookie().1.parse() { res.headers_mut().insert(header::SET_COOKIE, c); }
     }
@@ -1430,7 +1468,7 @@ async fn device_ws(State(s): State<St>, ConnectInfo(addr): ConnectInfo<SocketAdd
 async fn device_session(s: St, q: DeviceQ, key: Option<String>, ip: IpAddr, sock: WebSocket) {
     let id = s.next_id.fetch_add(1, Ordering::Relaxed);
     let (tx, rx) = mpsc::unbounded_channel();
-    let _ = tx.send(serde_json::json!({ "type": "hello", "id": id }).to_string());
+    let _ = tx.send(serde_json::json!({ "type": "hello", "id": id, "build": BUILD }).to_string());
     let device = Device { name: q.name.trim().chars().take(60).collect(), kind: q.kind.chars().take(20).collect(), key, ip: Some(ip), tx };
     s.devices.lock().unwrap().insert(id, device);
     s.changed();
@@ -1647,6 +1685,25 @@ mod tests {
         assert_eq!(call(phone, "POST", "/api/access", &cookie).await.unwrap().status(), StatusCode::UNPROCESSABLE_ENTITY, "no key in it");
     }
 
+    /// 0.1.1 doesn't say which build it is, and something else may use the port.
+    #[test]
+    fn recognises_the_running_build() {
+        let answer = |text: &'static str| {
+            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = l.local_addr().unwrap().port();
+            std::thread::spawn(move || {
+                use std::io::{Read, Write};
+                let (mut s, _) = l.accept().unwrap();
+                let _ = s.read(&mut [0; 1024]);
+                s.write_all(text.as_bytes()).unwrap();
+            });
+            running(port)
+        };
+        assert_eq!(answer("HTTP/1.1 204 No Content\r\nX-LAN-Share-Build: abc123\r\n\r\n").as_deref(), Some("abc123"));
+        assert_eq!(answer("HTTP/1.1 204 No Content\r\n\r\n").as_deref(), Some(""));
+        assert_eq!(answer("HTTP/1.1 404 Not Found\r\n\r\n"), None);
+    }
+
     /// Only a second start on the same computer may bring the window up, and other devices don't see the window as a device.
     #[tokio::test]
     async fn window_is_private() {
@@ -1658,11 +1715,11 @@ mod tests {
             let headers = ask.map(|a| (header::HeaderName::from_static("x-lan-share"), header::HeaderValue::from_static(a))).into_iter().collect();
             show_window(State(state.clone()), ConnectInfo(from.parse().unwrap()), headers)
         };
-        assert_eq!(call("192.168.0.50:5000", Some("show")).await, StatusCode::FORBIDDEN);
-        assert_eq!(call("127.0.0.1:5000", None).await, StatusCode::FORBIDDEN);
-        assert_eq!(call("127.0.0.1:5000", Some("ping")).await, StatusCode::NO_CONTENT);
+        assert_eq!(call("192.168.0.50:5000", Some("show")).await.status(), StatusCode::FORBIDDEN);
+        assert_eq!(call("127.0.0.1:5000", None).await.status(), StatusCode::FORBIDDEN);
+        assert_eq!(call("127.0.0.1:5000", Some("ping")).await.status(), StatusCode::NO_CONTENT);
         assert_eq!(shown.load(Ordering::Relaxed), 0);
-        assert_eq!(call("127.0.0.1:5000", Some("show")).await, StatusCode::NO_CONTENT);
+        assert_eq!(call("127.0.0.1:5000", Some("show")).await.status(), StatusCode::NO_CONTENT);
         assert_eq!(shown.load(Ordering::Relaxed), 1);
 
         for (id, name) in [(7, "window"), (8, "phone")] {

@@ -34,6 +34,9 @@
   .logo { width: 34px; height: 34px; border-radius: 10px; background: var(--accent); color: var(--accent-text); display: grid; place-items: center; }
   #mine { max-width: 1040px; margin: 0 auto; padding: 0 16px 10px; display: flex; gap: 8px; flex-wrap: wrap; }
   #mine:empty { display: none; }
+  #awake { max-width: 1040px; margin: 0 auto; padding: 0 16px 10px; display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: none; color: var(--muted); font: inherit; font-size: .85rem; text-align: left; }
+  #awake.off { color: var(--danger); cursor: pointer; }
+  #awake svg { width: 16px; height: 16px; flex: none; }
   #offline { padding: 8px 16px; text-align: center; background: var(--danger); color: #fff; font-size: .9rem; }
   .chip { display: inline-flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; border-radius: 99px; background: var(--soft); color: var(--accent); font-size: .85rem; font-weight: 550; }
   .chip .dot { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 0 3px #22c55e33; }
@@ -210,6 +213,7 @@
   </div>
   <div id="offline" role="alert" hidden>Can’t reach LAN Share. Check the Wi-Fi, and that it’s still running on the computer. Trying again…</div>
   <div id="mine" aria-label="Shared from this device"></div>
+  <button id="awake" aria-live="polite" hidden></button>
 </header>
 
 <main>
@@ -774,12 +778,19 @@ function toast(text, progress) {
 
 // ---- upload into the current folder (server must run with --upload) ----
 let sending = 0; // uploads and transfers in progress
+let transfer = false, settle; // a transfer that takes longer than a moment, with the short gaps between its files
+function busy(n) {
+  sending += n;
+  clearTimeout(settle);
+  if (!transfer) { transfer = true; setTimeout(keepAwake, 4000); }
+  if (!sending) settle = setTimeout(() => { transfer = false; keepAwake(); }, 3000);
+}
 function sendFile(url, file, onProgress, method = 'POST') { // XHR, because fetch can't report upload progress
   return new Promise(res => {
     const x = new XMLHttpRequest();
     x.open(method, url);
     x.upload.onprogress = e => onProgress(e.loaded);
-    sending++; x.onloadend = () => sending--;
+    busy(1); x.onloadend = () => busy(-1);
     x.onload = () => res(x.status < 300);
     x.onerror = () => res(false);
     x.send(file);
@@ -916,8 +927,17 @@ function connectPresence() {
   presence.onmessage = e => onDeviceMsg(JSON.parse(e.data));
   presence.onclose = () => { myId = null; setTimeout(connectPresence, 3000); }; // phone slept / server restarted
 }
+// LAN Share was updated on the computer while this page stayed open: get the new page too, unless it's in use.
+let build = null;
+function sameBuild(now) {
+  build ??= now;
+  if (build === now) return true;
+  if (!sending && !$('#mine .chip')) { location.reload(); return false; }
+  toast('LAN Share was updated. Reload this page once you’re done sharing.');
+  return true;
+}
 function onDeviceMsg(m) {
-  if (m.type === 'hello') { myId = m.id; if (!cur) load(); }
+  if (m.type === 'hello') { myId = m.id; if (!sameBuild(m.build)) return; if (!cur) load(); }
   else if (m.type === 'offer') { offers.push(m); if (!$('#offerDlg').open) showOffer(); }
   else if (m.type === 'answer') {
     const o = outgoing[m.id];
@@ -970,9 +990,9 @@ function sendOne(m) { // the receiver asked for file m.i: stream it to the serve
   const x = new XMLHttpRequest();
   x.open('POST', '/relay/' + m.token);
   x.upload.onprogress = e => toast(`Sending to ${o.to} · ${f.name}`, e.loaded / (f.size || 1));
-  sending++;
+  busy(1);
   x.onloadend = () => {
-    sending--;
+    busy(-1);
     if (x.status >= 300 || !x.status) return toast(`Sending ${f.name} failed.`);
     if (++o.done === o.files.length) { toast(`Sent ${o.files.length} file${o.files.length === 1 ? '' : 's'} to ${o.to}`); delete outgoing[m.id]; }
   };
@@ -1045,29 +1065,42 @@ function quietTone() {
 }
 let tone = null;
 function playTone() {
-  tone ??= Object.assign(new Audio(), { loop: true });
+  if (!tone) {
+    tone = Object.assign(new Audio(), { loop: true });
+    for (const e of ['playing', 'pause', 'emptied']) tone.addEventListener(e, showAwake);
+  }
   if (!tone.getAttribute('src')) tone.src = URL.createObjectURL(quietTone());
   return tone.play();
 }
+const awakeFor = () => $('#mine .chip')?.textContent || (transfer && 'Sending files');
 function keepAwake() {
   if (deviceKind !== 'phone') return;
-  const sharing = $('#mine .chip');
-  if (navigator.mediaSession) navigator.mediaSession.metadata = sharing && new MediaMetadata({ // the phone's notification
+  const what = awakeFor();
+  if (navigator.mediaSession) navigator.mediaSession.metadata = what ? new MediaMetadata({ // the phone's notification
     title: 'LAN Share is running in the background',
-    artist: `Don't close it · ${sharing.textContent}`,
+    artist: `Don't close it · ${what}`,
     artwork: ['192x192', '512x512'].map(sizes => ({ src: `/icon-${sizes.split('x')[0]}.png`, sizes, type: 'image/png' })),
-  });
-  if (sharing) playTone().catch(() => document.addEventListener('click', keepAwake, { once: true })); // not allowed before a tap: the next one will do
-  else if (tone?.src) {
+  }) : null;
+  if (what) playTone().catch(showAwake); // not allowed before a tap: the line below the chips asks for one
+  else if (tone?.getAttribute('src')) {
     tone.pause();
     URL.revokeObjectURL(tone.src);
     tone.removeAttribute('src'); tone.load(); // takes the notification away
   }
+  showAwake();
 }
+// Says on the page whether it will go on in the background, as not every phone shows the notification.
+function showAwake() {
+  const on = !!tone && !tone.paused, b = $('#awake');
+  b.hidden = !awakeFor() || (on && tone.readyState < 3); // about to start
+  b.classList.toggle('off', !on);
+  b.replaceChildren(icon('phone'), on ? 'Background sharing is on' : 'Background sharing is off. Tap to turn it on');
+}
+$('#awake').onclick = keepAwake;
 // An iPhone lets a page play something only once it has played during a tap, and coming back from the file picker is none.
 // So it plays for a moment on the tap that opens the picker.
-if (apple) for (const id of ['#pickDir', '#pickFiles']) $(id).addEventListener('click', () => {
-  playTone().then(() => { if (!$('#mine .chip')) tone.pause(); }, () => {});
+if (apple) for (const id of ['#pickDir', '#pickFiles', '#sendPick', '#up']) $(id).addEventListener('click', () => {
+  playTone().then(() => { if (!awakeFor()) tone.pause(); }, () => {});
 });
 
 function share(files, isFolder) {
@@ -1110,7 +1143,7 @@ function share(files, isFolder) {
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
   if (!cur) load();
-  if (tone?.paused) keepAwake(); // a call or another app's music had stopped it
+  if (awakeFor() && tone?.paused !== false) keepAwake(); // a call or another app's music had stopped it
 });
 $('#pickDir').onchange = e => { share([...e.target.files], true); e.target.value = ''; };
 $('#pickFiles').onchange = e => { share([...e.target.files], false); e.target.value = ''; };
