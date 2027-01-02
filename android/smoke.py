@@ -88,6 +88,7 @@ def show(name):
 
 
 gone = set()
+connections = []
 
 
 def router(port=ROUTER):
@@ -115,8 +116,20 @@ def router(port=ROUTER):
         except OSError:  # the computer is off
             phone.close()
             continue
+        connections.append((port, phone))
         for pair in ((phone, pc), (pc, phone)):
             threading.Thread(target=pump, args=pair, daemon=True).start()
+
+
+def leave(port):
+    """The computer has this address no more, and what was connected there is cut off."""
+    gone.add(port)
+    for at, phone in connections:
+        if at == port:
+            try:
+                phone.shutdown(socket.SHUT_RDWR)
+            except OSError:  # it ended before
+                pass
 
 
 def get(path, port=PC, data=None, **headers):
@@ -730,7 +743,7 @@ with part("closed and opened again"):
             time.sleep(3)
 
     adb("shell", "am", "force-stop", APP)
-    gone.add(ROUTER)
+    leave(ROUTER)
     threading.Thread(target=hello, daemon=True).start()
     open_app()
     home_again("another address", 30)
@@ -745,7 +758,7 @@ with part("closed and opened again"):
     adb("shell", "input", "text", "4321")
     tap("OK")
     home_again("a PIN was set")
-    gone.add(NEW)
+    leave(NEW)
     gone.remove(ROUTER)
     NEW = ROUTER
     find("Connect to this one instead?", 40)
