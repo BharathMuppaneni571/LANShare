@@ -44,14 +44,28 @@ class Slow(Laptop):
         s = self.connect()
         s.sendall(f"GET {path} HTTP/1.1\r\nHost: x\r\nCookie: {self.cookie}\r\n{extra}Connection: close\r\n\r\n".encode())
         try:
-            while s.recv(1 * MB): time.sleep(0.03)
+            while s.recv(262_144): time.sleep(0.03)
         except OSError: pass
 
 
 def shot(name):
     time.sleep(1.5)
-    (OUT / f"{name}.png").write_bytes(adb("exec-out", "screencap", "-p", text=False))
-    show("store " + name)
+    picture(name)
+    print("\n== store", name)
+    for words, *box in screen(): print("  {:>4} {:>4} {:>4} {:>4}  ".format(*box) + words)
+
+
+def picture(name):
+    """The Play Store takes only PNGs without see-through parts."""
+    raw = adb("exec-out", "screencap", text=False)
+    w, h = struct.unpack("<II", raw[:8])
+    raw = raw[len(raw) - w * h * 4:]
+    rgb = bytearray(w * h * 3)
+    for c in range(3): rgb[c::3] = raw[c::4]
+    def chunk(kind, data): return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    rows = b"".join(b"\0" + rgb[y * w * 3:(y + 1) * w * 3] for y in range(h))
+    (OUT / f"{name}.png").write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b""))
+    print("picture", name, w, h, (OUT / f"{name}.png").stat().st_size)
 
 
 def put(path, size, sample=None):
@@ -121,11 +135,16 @@ tap("OK")
 find("Paired with Living room PC")
 shot("11-paired")
 tap("See what is shared")
+tap("Settings"); tap("Name")
+adb("shell", "input", "keyevent", *["67"] * 30)
+adb("shell", "input", "text", "My%sphone")
+adb("shell", "input", "keyevent", "KEYCODE_ENTER"); time.sleep(2)
+find("My phone")
 
 with part("sharing"):
     # share songs
     tap("Share"); tap("A folder"); time.sleep(3)
-    if not any(s[0] == "Music" for s in screen()): tap("Show roots"); tap("sdk_gphone")
+    if not any(s[0].startswith("sdk_gphone") for s in screen()): tap("Show roots"); tap("sdk_gphone")
     tap("Music"); tap("Road trip songs"); tap("USE THIS FOLDER"); tap("ALLOW")
     find("Sharing 1 thing")
     songs_share = next(s for s in json.load(get("/api/shares")) if "Road trip" in s["name"])
@@ -166,7 +185,7 @@ with part("films"):
     shot("02-folder")
     tap("Ooty trip.mp4"); time.sleep(14)
     adb("shell", "input", "tap", "200", "420"); time.sleep(.5)
-    (OUT / "03-player.png").write_bytes(adb("exec-out", "screencap", "-p", text=False))
+    picture("03-player")
     show("store player")
     back(); back()
 
@@ -212,6 +231,7 @@ with part("page"):
         box = next(s for s in screen() if s[0] in ("PIN", "(field)"))
         adb("shell", "input", "tap", str((box[1] + box[3]) // 2), str((box[2] + box[4]) // 2)); time.sleep(1)
         adb("shell", "input", "text", "4321"); adb("shell", "input", "keyevent", "KEYCODE_ENTER"); time.sleep(4)
+        adb("shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", f"http://10.0.2.2:{ROUTER}/#"); time.sleep(8)
     shot("10-page")
     adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity")
 
@@ -248,6 +268,9 @@ with part("host"):
     find("Kitchen tablet")
     shot("08-settings")
 
+for p in OUT.glob("*.png"):
+    if not re.match(r"\d\d-", p.name): p.unlink()  # those were only for looking why
+print("pictures:", sorted(p.name for p in OUT.glob("*.png")))
 froze()
 if failures:
     sys.exit("FAILED:\n" + "\n".join(failures))
